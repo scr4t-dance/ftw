@@ -588,7 +588,7 @@ class ftw_1 st = object(self)
     let phase = Lib.Phase.id phase in
     let split = function
       | _rank :: bib :: _name :: _total :: scores ->
-        let id : Lib.Id.t = self#find_id ~bib:(int_of_string bib) in
+        let id : Lib.Id.t = self#find_id ~bib:(Option.get @@ extract_bib bib) in
         Some (id, scores)
       | _ -> None
     in
