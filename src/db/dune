@@ -19,9 +19,3 @@
   )
 )
 
-; assets as files
-(generate_sites_module
-  (module sites)
-  (sites ftw)
-)
-
