@@ -64,7 +64,7 @@ let extract_bib' s =
   | _ -> assert false
 
 let split_tsv_line ?(comments=true) s =
-  match String.trim s with
+  match (* String.trim *) s with
   | "" -> None
   | _ ->
     if comments && s.[0] = '#' then None

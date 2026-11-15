@@ -11,6 +11,9 @@ val get :
 (** Get an event from its id.
     @raise Stdlib.Not_found if the event is not found. *)
 
+val list : st:State.t -> Lib.Event.id list res
+(** List all events *)
+
 val list_before :
   st:State.t -> n:int -> Lib.Event.id option -> Lib.Event.id list res
 (** List events from one specific year *)
@@ -24,9 +27,6 @@ val create : st:State.t ->
 
 
 
-
-val list : st:State.t -> Lib.Event.t list
-(** List all events *)
 
 val update : st:State.t -> Lib.Event.t -> unit
 (** Update an event. *)

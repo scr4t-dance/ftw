@@ -51,6 +51,10 @@ let get ~st id =
   ok @@ State.query_one_where ~st ~db ~p:Id.p ~conv
     {| SELECT * FROM events WHERE id=? |} id
 
+let list ~st =
+  let@? () = __POS__ %> msg "Fetching all events" in
+  ok @@ State.query_list ~st ~db ~conv:Id.conv {| SELECT id FROM events ORDER BY start_date DESC |}
+
 let list_before ~st ~n = function
   | None ->
     let@? () = __POS__ %> msg "Fetching last n=%d events" n in
@@ -84,10 +88,6 @@ let create ~st ~name ~short_name ~start_date ~end_date ~public ~status =
 
 
 (* TODO: move this code to the new error handling *)
-
-let list ~st =
-  State.query_list ~st ~db ~conv
-    {| SELECT * FROM events |}
 
 let update ~st t =
   State.insert ~st ~db ~ty:Db.Ty.[ text; text; text; text; int; int; int]

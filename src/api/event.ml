@@ -16,6 +16,9 @@ let list_before ~st ?user:_ ~n id_opt =
      access, since they do not carry much information *)
   Db.Event.list_before ~st:(State.db st) ~n id_opt
 
+let list ~st ?user:_ () =
+  Db.Event.list ~st:(State.db st)
+
 
 (* Event setters *)
 (* ************************************************************************* *)

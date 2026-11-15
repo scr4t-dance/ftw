@@ -1,13 +1,9 @@
 
-(executable
-  (name setup_comp)
+(executables
+  (names dream_secret setup_comp all_judges)
   (libraries
-    ftw_lib ftw_db
-    fmt fmt.tty
+    ftw_lib ftw_db ftw_api ftw_server
+    fmt fmt.tty dream
    )
 )
-
-(executable
-  (name dream_secret)
-  (libraries dream))
 

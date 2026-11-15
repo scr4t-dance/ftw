@@ -11,6 +11,10 @@ val get :
   st:State.t -> ?user:User.t ->
   Lib.Event.id -> Lib.Event.t res
 
+val list :
+  st:State.t -> ?user:User.t ->
+  unit -> Lib.Event.id list res
+
 val list_before :
   st:State.t -> ?user:User.t ->
   n:int -> Lib.Event.id option -> Lib.Event.id list res

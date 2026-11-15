@@ -23,6 +23,8 @@ module Page = struct
   let%path event = "/event/%d"
   let%path event_create = "/create/event"
 
+  let%path judges = "/judges"
+
 
 
   let%path dancers = "/dancers"
