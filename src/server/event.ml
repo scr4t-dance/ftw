@@ -46,10 +46,11 @@ let admin_comp_list ~req:_ ~st ~ev =
     )
   ]
 
-let admin_event_reg req event_id =
-  let$ st = State.get req in
-  let ev = Db.Event.get ~st event_id in
-  let$ () = Htmx.ret' ~req ~st ~perms:[Edit_event{ev}] in
+let admin_event_reg : Endpoint.t =
+  Endpoint.htmx_get ()
+    ~path:Paths.Htmx.event_reg
+    ~query:(fun ~render ?user req st ev_id ->
+        let* ev = Api.Event.get ~st ev_id in
   let comps = Db.Event.competitions ~st ev in
   (* TODO: assert the status before switching them ? *)
   let ev = Lib.Event.Private.with_status Registration ev in

@@ -1,4 +1,8 @@
 
+(* This file is free software, part of FTW. See file "LICENSE" for more information *)
+
+open! Lib.Syntax
+
 (* Bitwise manipulations *)
 (* ************************************************************************* *)
 
@@ -37,8 +41,16 @@ module Json = struct
   exception Encoding_error of string
   exception Decoding_error of string
 
+  type Lib.Error.descr +=
+    | Error of msg
+
   let to_string ~jsont x =
     Jsont_bytesrw.encode_string jsont x
+
+  let to_string_res ~jsont x =
+    match to_string ~jsont x with
+    | Ok _ as res -> res
+    | Error s -> err (Error (msg "%s" s))
 
   let to_string_exn ~jsont x =
     match to_string ~jsont x with
@@ -47,6 +59,11 @@ module Json = struct
 
   let of_string ~jsont s =
     Jsont_bytesrw.decode_string jsont s
+
+  let of_string_res ~jsont s =
+    match of_string ~jsont s with
+    | Ok _ as res -> res
+    | Error s -> err (Error (msg "%s" s))
 
   let of_string_exn ~jsont s =
     match of_string ~jsont s with

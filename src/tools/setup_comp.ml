@@ -27,7 +27,7 @@ let ranking_algorithm : Lib.Ranking.Algorithm.t =
 
 let create_jj ~st ~ev ~div ~head ~judges_leaders ~judges_follows () =
   let comp =
-    Db.Competition.create ()
+    Result.get_ok @@ Db.Competition.create ()
       ~st ~event_id:ev ~name:""
       ~public:false ~status:Registration
       ~n_leaders:0 ~n_follows:0
@@ -35,7 +35,7 @@ let create_jj ~st ~ev ~div ~head ~judges_leaders ~judges_follows () =
   in
   let () = Db.Position.add ~st ~user:(user head) (Head_Judge {ev;comp = Lib.Competition.id comp}) in
   let prelims =
-    Db.Phase.create ~st ~status:Inactive
+    Result.get_ok @@ Db.Phase.create ~st ~status:Inactive
       (Lib.Competition.id comp) Prelims
       ~ranking_algorithm
       ~judge_artefact_descr:(Yans criterions)
@@ -51,7 +51,7 @@ let create_jj ~st ~ev ~div ~head ~judges_leaders ~judges_follows () =
     })
   in
   let semis =
-    Db.Phase.create ~st ~status:Inactive
+    Result.get_ok @@ Db.Phase.create ~st ~status:Inactive
       (Lib.Competition.id comp) Semifinals
       ~ranking_algorithm
       ~judge_artefact_descr:(Yans criterions)
@@ -67,7 +67,7 @@ let create_jj ~st ~ev ~div ~head ~judges_leaders ~judges_follows () =
     })
   in
   let finals =
-    Db.Phase.create ~st ~status:Inactive
+    Result.get_ok @@ Db.Phase.create ~st ~status:Inactive
       (Lib.Competition.id comp) Finals
       ~ranking_algorithm:(RPSS ())
       ~judge_artefact_descr:Ranking
@@ -85,7 +85,7 @@ let create_jj ~st ~ev ~div ~head ~judges_leaders ~judges_follows () =
 
 let _create_strictly ~st ~ev ~name ~head ~judges () =
   let comp =
-    Db.Competition.create ()
+    Result.get_ok @@ Db.Competition.create ()
       ~st ~event_id:ev ~name
       ~public:false ~status:Distribution
       ~n_leaders:0 ~n_follows:0
@@ -93,7 +93,7 @@ let _create_strictly ~st ~ev ~name ~head ~judges () =
   in
   let () = Db.Position.add ~st ~user:(user head) (Head_Judge {ev;comp = Lib.Competition.id comp}) in
   let prelims =
-    Db.Phase.create ~st ~status:Inactive
+    Result.get_ok @@ Db.Phase.create ~st ~status:Inactive
       (Lib.Competition.id comp) Prelims
       ~ranking_algorithm
       ~judge_artefact_descr:(Yans criterions)
@@ -107,7 +107,7 @@ let _create_strictly ~st ~ev ~name ~head ~judges () =
     })
   in
   let finals =
-    Db.Phase.create ~st ~status:Inactive
+    Result.get_ok @@ Db.Phase.create ~st ~status:Inactive
       (Lib.Competition.id comp) Finals
       ~ranking_algorithm:(RPSS ())
       ~judge_artefact_descr:Ranking
@@ -125,7 +125,7 @@ let _create_strictly ~st ~ev ~name ~head ~judges () =
 
 let _create_all_in ~st ~ev ~head ~judges ~high () =
   let comp =
-    Db.Competition.create ()
+    Result.get_ok @@ Db.Competition.create ()
       ~st ~event_id:ev
       ~name:(Format.asprintf "All-In(%a)" Lib.Role.print high)
       ~public:false ~status:Setup
@@ -134,7 +134,7 @@ let _create_all_in ~st ~ev ~head ~judges ~high () =
   in
   let () = Db.Position.add ~st ~user:(user head) (Head_Judge {ev;comp = Lib.Competition.id comp}) in
   let prelims =
-    Db.Phase.create ~st ~status:Inactive
+    Result.get_ok @@ Db.Phase.create ~st ~status:Inactive
       (Lib.Competition.id comp) Prelims
       ~ranking_algorithm
       ~judge_artefact_descr:(Yans criterions)
@@ -148,7 +148,7 @@ let _create_all_in ~st ~ev ~head ~judges ~high () =
     })
   in
   let finals =
-    Db.Phase.create ~st ~status:Inactive
+    Result.get_ok @@ Db.Phase.create ~st ~status:Inactive
       (Lib.Competition.id comp) Finals
       ~ranking_algorithm:(RPSS ())
       ~judge_artefact_descr:Ranking

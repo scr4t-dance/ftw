@@ -47,6 +47,18 @@ let print_compact fmt t =
   if t.name <> "" then Format.fprintf fmt "%s" t.name
   else Format.fprintf fmt "%a %a" Kind.print t.kind Category.print t.category
 
+(* Creation *)
+(* ************************************************************************* *)
+
+let with_status status t = { t with status; }
+
+let with_n ~leaders ~followers t = 
+  { t with n_leaders = leaders; n_follows = followers; }
+
+let mk ~id ~event ~status ~public ~name ~kind ~category
+    ~n_leaders ~n_follows ?(check_divs = true) () =
+  { id; event; status; public; name; kind; category; n_leaders; n_follows; check_divs; }
+
 
 (* Some logic *)
 (* ************************************************************************* *)
@@ -157,19 +169,3 @@ let rec next_round t round_opt =
   | Some Semifinals -> aux Finals
   | Some Finals -> assert false
 
-
-(* Private functions *)
-(* ************************************************************************* *)
-
-module Private = struct
-
-  let with_status status t = { t with status; }
-
-  let with_n ~leaders ~followers t = 
-    { t with n_leaders = leaders; n_follows = followers; }
-
-  let mk ~id ~event ~status ~public ~name ~kind ~category
-      ~n_leaders ~n_follows ?(check_divs = true) () =
-    { id; event; status; public; name; kind; category; n_leaders; n_follows; check_divs; }
-
-end

@@ -48,20 +48,17 @@ val head_judge_artefact_descr : t -> Artefact.Descr.t
 val ranking_algorithm : t -> Ranking.Algorithm.t
 (** Ranking algorithm of the phase *)
 
-(* Private functions *)
+(* Creation functions *)
 (* ************************************************************************* *)
 
-module Private : sig
+val mk :
+  id:id ->
+  comp:id ->
+  round:Round.t ->
+  status:status ->
+  judge_artefact_descr:Artefact.Descr.t ->
+  head_judge_artefact_descr:Artefact.Descr.t ->
+  ranking_algorithm:Ranking.Algorithm.t -> t
 
-  val mk :
-    id:id ->
-    comp:id ->
-    round:Round.t ->
-    status:status ->
-    judge_artefact_descr:Artefact.Descr.t ->
-    head_judge_artefact_descr:Artefact.Descr.t ->
-    ranking_algorithm:Ranking.Algorithm.t -> t
+val with_status : status -> t -> t
 
-  val with_status : status -> t -> t
-
-end

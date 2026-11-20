@@ -1,6 +1,8 @@
 
 (* This file is free software, part of FTW. See file "LICENSE" for more information *)
 
+open! Lib.Syntax
+
 (* Type definition *)
 (* ************************************************************************* *)
 
@@ -13,8 +15,10 @@ module Ty = Sqlite3_utils.Ty
 
 type Lib.Error.descr +=
   | Not_found
+  | Conv_error of { msg : msg; }
 
 let wrap f () =
+  (* TODO: handle the other errors that can be raise by Sqlite3_utils *)
   try f () with
   | Sqlite3_utils.RcError Sqlite3_utils.Rc.NOTFOUND ->
     Error (Lib.Error.mk Not_found)
@@ -25,7 +29,7 @@ let wrap f () =
 
 let atomically t ~f =
   Sqlite3_utils.transact t (fun t ->
-          f t
+      f t
     )
 
 let exec ~db sql =

@@ -155,7 +155,7 @@ let comp_name comp =
 let export_comp ~st comp =
   Logs.debug ~src (fun k->k "Exporting competition %d" (Lib.Competition.id comp));
   let results_fields = export_results ~st comp in
-  let phases = Competition.phases ~st comp in
+  let phases = Result.get_ok @@ Competition.phases ~st comp in
   let phases_fields = export_phases ~st phases in
   let t = Otoml.table (
       ("id", Otoml.integer (Lib.Competition.id comp)) ::
@@ -184,7 +184,7 @@ let event_toml ~st ~local event_id =
   Logs.debug ~src (fun k->k "Exporting event %d" event_id);
   let format = if not local then "ftw.2" else assert false (* TODO: add local event export *) in
   let event = Result.get_ok @@ Event.get ~st event_id in
-  let comps = Event.competitions ~st event in
+  let comps = Result.get_ok @@ Competition.from_event ~st (Lib.Event.id event) in
   let comp_fields = export_comps ~st comps in
   let id = Otoml.integer (Lib.Event.id event) in
   let name = Otoml.string (Lib.Event.name event) in

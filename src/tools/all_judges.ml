@@ -6,6 +6,7 @@ open! Api.Syntax
 
 let exec ~st () =
   let* ev_id_list = Db.Event.list ~st in
+  let ev_id_list = List.sort Lib.Id.compare ev_id_list in
   let map ~f l =
     List.map (fun (ev, comps) ->
         List.map (fun (comp, phases) ->
@@ -23,11 +24,11 @@ let exec ~st () =
               List.map (fun phase ->
                   let panel = Db.Judge.get ~st ~phase:(Lib.Phase.id phase) in
                   phase, panel
-                ) (Db.Competition.phases ~st comp)
+                ) (Result.get_ok @@ Db.Competition.phases ~st comp)
             in
             comp, phases
           )
-          (Db.Competition.from_event ~st ev_id)
+          (Result.get_ok @@ Db.Competition.from_event ~st ev_id)
       in
       ev, comps
     ) ev_id_list
@@ -48,7 +49,7 @@ let exec ~st () =
                 else if t' couples then r "C"
                 else ""
               | Singles { leaders; followers; head; } ->
-                if o head then r "head"
+                if o head then r "H"
                 else if t' leaders then r "L"
                 else if t' followers then r "F"
                 else ""
@@ -58,12 +59,12 @@ let exec ~st () =
       ) (Db.Dancer.list ~st)
   in
   (* print events *)
-
   ignore @@ map events ~f:(fun ev _comp _phase _panel ->
       Format.printf "\t%s %04d"
         (Lib.Event.short_name ev)
         (Lib.Date.year (Lib.Event.start_date ev))
     );
+  Format.printf "@.";
   (* print comps *)
   ignore @@ map events ~f:(fun _ev comp _phase _panel ->
       Format.printf "\t%s"
@@ -78,14 +79,18 @@ let exec ~st () =
            end
          | name -> name)
     );
+  Format.printf "@.";
   (* print phases *)
   ignore @@ map events ~f:(fun _ev _comp phase _panel ->
       Format.printf "\t%a" Lib.Round.print (Lib.Phase.round phase)
     );
-  (* print phases *)
+  Format.printf "@.";
+  (* print judges *)
   List.iter (fun (dancer, l) ->
       Format.printf "%s %s" (Lib.Dancer.first_name dancer) (Lib.Dancer.last_name dancer);
-      List.iter (List.iter (List.iter (fun pos -> Format.printf "\t%s" pos))) l
+      List.iter (List.iter (List.iter (fun pos -> Format.printf "\t%s" pos))) l;
+      Format.printf "@.";
+      ()
     ) judges;
   ok ()
 

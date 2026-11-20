@@ -235,7 +235,7 @@ let for_comp ~st comp =
       )
   in
   let add_round r =
-    match Competition.round ~st comp r with
+    match Result.get_ok @@ Competition.round ~st comp r with
     | None -> ()
     | Some phase ->
       let ranking =

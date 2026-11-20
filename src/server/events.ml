@@ -47,6 +47,7 @@ let tr_of_ev = function
     ]
 
 let api : Endpoint.t =
+  (* TODO: make that configurable ? *)
   let n = 10 in
   Endpoint.htmx_get ()
     ~path:Paths.Htmx.events
@@ -57,19 +58,16 @@ let api : Endpoint.t =
         let* ev_id_list =
           Ftw_api.Event.list_before ~st ?user ~n ev_id_opt
         in
-        let last_ev_id =
-          match CCList.last_opt ev_id_list with
-          | None -> Logs.err (fun k ->k "no last ev ?"); ev_id
-          | Some id -> id
-        in
+        let last_ev_id = CCList.last_opt ev_id_list in
         let ev_list = List.map (Ftw_api.Event.get ~st ?user) ev_id_list in
         Ok (`Body (last_ev_id, ev_list))
       )
     ~render:(fun (last_ev_id, ev_list) ->
         let body = List.map tr_of_ev ev_list in
         let body =
-          if List.length ev_list < n then body
-          else body @ [replace_me_tr last_ev_id]
+          match last_ev_id with
+          | None -> body
+          | Some id -> body @ [replace_me_tr id]
         in
         body
       )

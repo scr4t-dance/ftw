@@ -70,7 +70,7 @@ let create ~st ~name ~short_name ~start_date ~end_date ~public ~status =
     msg "@[<hv 2>event with@ name: %s@ short: %s@ start_date: %a@ end_date: %a@]"
       name short_name Lib.Date.print start_date Lib.Date.print end_date
   in
-  let@? () = __POS__ %> msg "creating %t" m in
+  let@? () = __POS__ %> msg "Creating %t" m in
   State.insert ~st ~db ~ty:Db.Ty.[ text; text; text; text; int; int]
     {| INSERT INTO events (name, short_name, start_date, end_date, public, status) VALUES (?,?,?,?,?,?) |}
     name short_name (Date.to_string start_date) (Date.to_string end_date) (if public then 1 else 0) (status_to_enum status);
@@ -81,15 +81,12 @@ let create ~st ~name ~short_name ~start_date ~end_date ~public ~status =
       {| SELECT id FROM events WHERE name=? AND short_name = ? AND start_date=? AND end_date=? |}
       name short_name (Date.to_string start_date) (Date.to_string end_date)
   in
-  Logs.debug ~src:State.src (fun k->k "Event created with id %d" id);
+  Logs.debug ~src:State.src (fun k->k "Event created with id %a" Lib.Id.print id);
   ok id
 
-
-
-
-(* TODO: move this code to the new error handling *)
-
 let update ~st t =
+  (* TODO: print more information about the event being updated (new fields value, etc..) *)
+  let@? () = __POS__ %> msg "Updating event %a" Lib.Id.print (Lib.Event.id t) in
   State.insert ~st ~db ~ty:Db.Ty.[ text; text; text; text; int; int; int]
     {| UPDATE events SET
         name = ?,
@@ -100,26 +97,17 @@ let update ~st t =
         status = ? WHERE id = ? |}
     (name t) (short_name t)
     (Date.to_string (start_date t)) (Date.to_string (end_date t))
-    (if public t then 1 else 0) (status_to_enum (status t)) (id t)
+    (if public t then 1 else 0) (status_to_enum (status t)) (id t);
+  ok ()
 
-let competitions ~st t =
-  State.query_list_where ~st ~db ~p:Id.p ~conv:Competition.conv
-    {| SELECT * FROM competitions WHERE event = ? |} (id t)
+let import ~st ~id:event_id ~name ~short_name ~start_date ~end_date ~public ~status =
+  let@? () =
+    __POS__ %> msg
+      "@[<hv 2>Importing event with@ id: %a@ name: %s@ short: %s@ start_date: %a@ end_date: %a@]"
+      Lib.Id.print event_id name short_name Lib.Date.print start_date Lib.Date.print end_date
+  in
+  ok @@ State.insert ~st ~db ~ty:Db.Ty.[ int; text; text; text; text; int; int]
+    {| INSERT INTO events (id, name, short_name, start_date, end_date) VALUES (?,?,?,?,?) |}
+    event_id name short_name (Date.to_string start_date) (Date.to_string end_date)
+    (if public then 1 else 0) (status_to_enum status)
 
-
-(* Private functions *)
-(* ************************************************************************* *)
-
-module Private = struct
-
-  let import ~st ~id:event_id ~name ~short_name ~start_date ~end_date ~public ~status =
-    Logs.debug ~src:State.src (fun k->
-        k "@[<hv 2>Importing event with@ id: %d@ name: %s@ short: %s@ start_date: %a@ end_date: %a@]"
-          event_id name short_name Lib.Date.print start_date Lib.Date.print end_date
-      );
-    State.insert ~st ~db ~ty:Db.Ty.[ int; text; text; text; text; int; int]
-      {| INSERT INTO events (id, name, short_name, start_date, end_date) VALUES (?,?,?,?,?) |}
-      event_id name short_name (Date.to_string start_date) (Date.to_string end_date)
-      (if public then 1 else 0) (status_to_enum status)
-
-end

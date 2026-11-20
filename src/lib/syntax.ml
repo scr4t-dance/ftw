@@ -3,15 +3,29 @@
 
 (* convenient type alias *)
 type 'a res = ('a, Error.t) result
+type msg = Format.formatter -> unit
 
 (* Result helpers *)
 (* ************************************************************************* *)
 
-let product r0 r1 =
-  match r0, r1 with
-  | (Error _ as r), _
-  | _, (Error _ as r) -> r
-  | Ok v0, Ok v1 -> Ok (v0, v1)
+module Result = struct
+  include Result
+
+  let product r0 r1 =
+    match r0, r1 with
+    | (Error _ as r), _
+    | _, (Error _ as r) -> r
+    | Ok v0, Ok v1 -> Ok (v0, v1)
+
+  let all l =
+    let rec aux acc = function
+      | [] -> ok (List.rev acc)
+      | Ok x :: r -> aux (x :: acc) r
+      | (Error _ as res) :: _ -> res
+    in
+    aux [] l
+
+end
 
 (* Error helpers *)
 (* ************************************************************************* *)
@@ -35,9 +49,9 @@ let with_ctx frame f =
 
 (* for result *)
 let ( let* ) = Result.bind
-let ( and* ) = product
+let ( and* ) = Result.product
 let ( let+ ) = Result.map
-let ( and+ ) = product
+let ( and+ ) = Result.product
 
 (* for errors *)
 let ( %> ) = Error.frame

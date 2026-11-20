@@ -1,6 +1,8 @@
 
 (* This file is free software, part of FTW. See file "LICENSE" for more information *)
 
+open! Syntax
+
 (* Ftw_core import *)
 (* ************************************************************************* *)
 
@@ -43,27 +45,26 @@ let conv =
       judge_artefact_descr head_judge_artefact_descr ranking_algorithm ->
       let status = Option.get @@ status_of_enum status in
       let round = Round.of_int round in
-      let ranking_algorithm =
-        Misc.Json.of_string_exn ranking_algorithm
-          ~jsont:Lib.Ranking.Algorithm.jsont
+      let* ranking_algorithm =
+        let@? () = __POS__ %> msg "Converting ranking algorithm" in
+        Misc.Json.of_string_res ranking_algorithm ~jsont:Lib.Ranking.Algorithm.jsont
       in
-      let judge_artefact_descr =
-        Misc.Json.of_string_exn judge_artefact_descr
-          ~jsont:Lib.Artefact.Descr.jsont
+      let* judge_artefact_descr =
+        let@? () = __POS__ %> msg "Converting judge artefact descr" in
+        Misc.Json.of_string_res judge_artefact_descr ~jsont:Lib.Artefact.Descr.jsont
       in
-      let head_judge_artefact_descr =
-        Misc.Json.of_string_exn head_judge_artefact_descr
-          ~jsont:Lib.Artefact.Descr.jsont
+      let* head_judge_artefact_descr =
+        let@? () = __POS__ %> msg "Converting head judge artefact descr" in
+        Misc.Json.of_string_res head_judge_artefact_descr ~jsont:Lib.Artefact.Descr.jsont
       in
-      Private.mk
-      ~id ~comp ~round ~status ~ranking_algorithm
+      ok @@ mk
+        ~id ~comp ~round ~status ~ranking_algorithm
         ~judge_artefact_descr ~head_judge_artefact_descr)
 
 let get ~st id =
-  try
-    State.query_one_where ~st ~db ~conv ~p:Id.p
-      {|SELECT * FROM phases WHERE id=?|} id
-  with Sqlite3_utils.RcError NOTFOUND -> raise Not_found
+  let@? () = __POS__ %> msg "Fetching phase %a" Lib.Id.print id in
+  State.query_one_where ~st ~db ~conv ~p:Id.p
+    {|SELECT * FROM phases WHERE id=?|} id
 
 let create
     ~st competition_id round ~status
@@ -71,18 +72,19 @@ let create
     ~judge_artefact_descr
     ~head_judge_artefact_descr
   =
+  let@? () = __POS__ %> msg "Creating new phase" in
   let round = Round.to_int round in
   let status = status_to_enum status in
-  let ranking_algorithm =
-    Misc.Json.to_string_exn ranking_algorithm
+  let* ranking_algorithm =
+    Misc.Json.to_string_res ranking_algorithm
       ~jsont:Lib.Ranking.Algorithm.jsont
   in
-  let judge_artefact_descr =
-    Misc.Json.to_string_exn judge_artefact_descr
+  let* judge_artefact_descr =
+    Misc.Json.to_string_res judge_artefact_descr
       ~jsont:Lib.Artefact.Descr.jsont
   in
-  let head_judge_artefact_descr =
-    Misc.Json.to_string_exn head_judge_artefact_descr
+  let* head_judge_artefact_descr =
+    Misc.Json.to_string_res head_judge_artefact_descr
       ~jsont:Lib.Artefact.Descr.jsont
   in
   let open Sqlite3_utils.Ty in
@@ -99,20 +101,21 @@ let create
     competition_id round
 
 let update ~st t =
+  let@? () = __POS__ %> msg "Updating phase %a" Lib.Id.print (id t) in
   let status = status_to_enum (status t) in
-  let ranking_algorithm =
-    Misc.Json.to_string_exn (ranking_algorithm t)
+  let* ranking_algorithm =
+    Misc.Json.to_string_res (ranking_algorithm t)
       ~jsont:Lib.Ranking.Algorithm.jsont
   in
-  let judge_artefact_descr =
-    Misc.Json.to_string_exn (judge_artefact_descr t)
+  let* judge_artefact_descr =
+    Misc.Json.to_string_res (judge_artefact_descr t)
       ~jsont:Lib.Artefact.Descr.jsont
   in
-  let head_judge_artefact_descr =
-    Misc.Json.to_string_exn (head_judge_artefact_descr t)
+  let* head_judge_artefact_descr =
+    Misc.Json.to_string_res (head_judge_artefact_descr t)
       ~jsont:Lib.Artefact.Descr.jsont
   in
-  State.insert ~st ~db ~ty:Db.Ty.[int; text; text; text; int]
+  ok @@ State.insert ~st ~db ~ty:Db.Ty.[int; text; text; text; int]
     {|
       UPDATE phases SET
         status = ?,
@@ -126,7 +129,8 @@ let update ~st t =
     ranking_algorithm (id t)
 
 let delete ~st id_phase =
-  State.insert ~st ~db ~ty:Db.Ty.[int]
+  let@? () = __POS__ %> msg "Deleting phase %a" Lib.Id.print id_phase in
+  ok @@ State.insert ~st ~db ~ty:Db.Ty.[int]
     {| DELETE FROM phases
         WHERE id=?|} id_phase
 

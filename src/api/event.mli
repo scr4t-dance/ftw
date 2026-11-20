@@ -25,3 +25,8 @@ val create :
   start_date:Lib.Date.t -> end_date:Lib.Date.t ->
   public:bool -> status:Lib.Event.status ->
   unit -> Lib.Event.id res
+
+val competitions :
+  st:State.t -> ?user:User.t ->
+  Lib.Event.t -> Lib.Competition.id list res
+

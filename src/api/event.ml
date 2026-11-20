@@ -19,6 +19,14 @@ let list_before ~st ?user:_ ~n id_opt =
 let list ~st ?user:_ () =
   Db.Event.list ~st:(State.db st)
 
+let competitions ~st ?user:_ event =
+  (* if the user has got the event (and not just the event id), we'll
+     assume it has the right to see the event itself.
+     That being said, this might not hold in the future, if/when the api
+     is served as a json REST api, where only the event id would be
+     provided. *)
+  Db.Competition.ids_from_event ~st:(State.db st) (Lib.Event.id event)
+
 
 (* Event setters *)
 (* ************************************************************************* *)

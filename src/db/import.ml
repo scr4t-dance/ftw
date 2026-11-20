@@ -224,7 +224,7 @@ class virtual importer (st : State.t) = object(self)
       Otoml.find t Ranking.Algorithm.of_toml ["ranking_algorithm"]
     in
     let phase =
-      Phase.create ~st (Lib.Competition.id comp) round ~status:Finished
+      Result.get_ok @@ Phase.create ~st (Lib.Competition.id comp) round ~status:Finished
         ~ranking_algorithm ~judge_artefact_descr ~head_judge_artefact_descr
     in
     self#import_judges ~phase t;
@@ -283,7 +283,7 @@ class virtual importer (st : State.t) = object(self)
     (* check whether we have imported artefacts for the finals, and if so
        check the results are coherent *)
     let finals_rankings =
-      match Competition.round ~st comp Finals with
+      match Result.get_ok @@ Competition.round ~st comp Finals with
       | None -> None
       | Some phase ->
         let ranking = Phase.ranking ~st ~phase in
@@ -344,16 +344,16 @@ class virtual importer (st : State.t) = object(self)
     let comp =
       match find_opt t get_integer ["id"] with
       | None ->
-        Competition.create ()
+        Result.get_ok @@ Competition.create ()
           ~st ~public ~status:Finished
           ~event_id:event ~name ~kind ~category
           ~n_leaders ~n_follows ?check_divs
       | Some id ->
-        Competition.Private.import ()
+        Result.get_ok @@ Competition.import ()
           ~st ~id ~public ~status:Finished
           ~event_id:event ~name ~kind ~category
           ~n_leaders ~n_follows ?check_divs;
-        Competition.get ~st id
+        Result.get_ok @@ Competition.get ~st id
     in
     self#import_bibs ~event ~comp t;
     self#import_phases ~event ~comp t;
@@ -395,7 +395,7 @@ class virtual importer (st : State.t) = object(self)
       | None ->
         Result.get_ok @@ Event.create ~st ~name ~short_name ~start_date ~end_date ~public ~status:Finished
       | Some id ->
-        Event.Private.import ~st ~id ~name ~short_name ~start_date ~end_date ~public ~status:Finished;
+        Result.get_ok @@ Event.import ~st ~id ~name ~short_name ~start_date ~end_date ~public ~status:Finished;
         id
     in
     begin match find_opt t get_value ["comps"] with
@@ -668,7 +668,7 @@ class ftw_1 st = object(self)
     List.iter add_heat_and_artefact artefacts
 
   method import_artefacts ~event ~phase t =
-    let comp = Competition.get ~st (Lib.Phase.competition phase) in
+    let comp = Result.get_ok @@ Competition.get ~st (Lib.Phase.competition phase) in
     match Lib.Competition.kind comp, Lib.Phase.round phase with
     | Jack_and_Jill, (Prelims | Octofinals | Quarterfinals | Semifinals) ->
       self#import_singles_artefacts ~event ~phase t;
@@ -848,7 +848,7 @@ class ftw_2 st ~stable = object(_self)
 
 
   method import_judges ~phase t =
-    let comp = Competition.get ~st (Lib.Phase.competition phase) in
+    let comp = Result.get_ok @@ Competition.get ~st (Lib.Phase.competition phase) in
     let panel = Otoml.find_exn t Judge.panel_of_toml ["judges"] in
     match Lib.Competition.kind comp, Lib.Phase.round phase, panel with
     | Jack_and_Jill, (Prelims | Octofinals | Quarterfinals | Semifinals), Singles _
@@ -864,7 +864,7 @@ class ftw_2 st ~stable = object(_self)
   val mutable heat_target_map = Lib.Id.Map.empty
 
   method import_heats ~phase t =
-    let comp = Competition.get ~st (Lib.Phase.competition phase) in
+    let comp = Result.get_ok @@ Competition.get ~st (Lib.Phase.competition phase) in
     match Lib.Competition.kind comp, Lib.Phase.round phase with
     | Jack_and_Jill, (Prelims | Octofinals | Quarterfinals | Semifinals) ->
       let heats = Otoml.find_exn t Heat.regular_of_toml ["heats"] in

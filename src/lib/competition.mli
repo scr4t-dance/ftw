@@ -71,25 +71,20 @@ val round_count : t -> Round.t -> int
 
 val next_round : t -> Round.t option -> Round.t * int
 
-
-
-(* Private functions *)
+(* Creation functions *)
 (* ************************************************************************* *)
 
-module Private :sig
+val mk :
+  id:id -> event:Event.id ->
+  status:status -> public:bool ->
+  name:string -> kind:Kind.t -> category:Category.t ->
+  n_leaders:int -> n_follows:int ->
+  ?check_divs:bool -> unit -> t
+(** Raw creation function. *)
 
-  val mk :
-    id:id -> event:Event.id ->
-    status:status -> public:bool ->
-    name:string -> kind:Kind.t -> category:Category.t ->
-    n_leaders:int -> n_follows:int ->
-    ?check_divs:bool -> unit -> t
-    (** Raw creation function. *)
+val with_status : status -> t -> t
+(** Update the status of a competition *)
 
-  val with_status : status -> t -> t
-  (** Update the status of a competition *)
+val with_n : leaders:int -> followers:int -> t -> t
+(** Update the number of leaders and followers of a competition. *)
 
-  val with_n : leaders:int -> followers:int -> t -> t
-  (** Update the number of leaders and followers of a competition. *)
-
-end

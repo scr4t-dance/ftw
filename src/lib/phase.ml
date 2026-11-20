@@ -34,16 +34,13 @@ let ranking_algorithm { ranking_algorithm; _ } = ranking_algorithm
 let judge_artefact_descr { judge_artefact_descr; _ } = judge_artefact_descr
 let head_judge_artefact_descr { head_judge_artefact_descr; _ } = head_judge_artefact_descr
 
-(* Private functions *)
+(* Creation functions *)
 (* ************************************************************************* *)
 
-module Private = struct
+let with_status status t = { t with status; }
 
-  let with_status status t = { t with status; }
+let mk ~id ~comp ~round ~status
+    ~judge_artefact_descr ~head_judge_artefact_descr ~ranking_algorithm =
+  { id; competition_id = comp; round; status;
+    judge_artefact_descr; head_judge_artefact_descr; ranking_algorithm; }
 
-  let mk ~id ~comp ~round ~status
-      ~judge_artefact_descr ~head_judge_artefact_descr ~ranking_algorithm =
-    { id; competition_id = comp; round; status;
-      judge_artefact_descr; head_judge_artefact_descr; ranking_algorithm; }
-
-end
