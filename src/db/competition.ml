@@ -61,7 +61,7 @@ let get ~st id =
 
 let from_event ~st event_id =
   let@? () = __POS__ %> msg "Fetching all competitions for event %a" Lib.Id.print event_id in
-  Result.all @@ State.query_list_where ~st ~db ~p:Id.p ~conv
+  Result.List.all @@ State.query_list_where ~st ~db ~p:Id.p ~conv
     {| SELECT * FROM competitions WHERE event = ? |} event_id
 
 let ids_from_event ~st event_id =
@@ -122,7 +122,7 @@ let phases ~st comp =
     State.query_list_where ~st ~db ~p:Id.p ~conv:Phase.conv
       {| SELECT * FROM phases WHERE competition_id = ? |} (id comp)
   in
-  let* l = Result.all l in
+  let* l = Result.List.all l in
   ok @@ List.sort (fun comp1 comp2 -> Lib.Round.compare (Lib.Phase.round comp1) (Lib.Phase.round comp2)) l
 
 (* TODO: move this function to `phase.ml` *)

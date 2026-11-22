@@ -64,10 +64,12 @@ let create_form =
 
 let post : Endpoint.t =
   Endpoint.post ()
-    ~root:(Event []) ~path:Paths.Post.event_create
-    ~form:create_form ~render:(fun () -> [])
-    ~query:(fun ~render ?user _req st (name, short_name, start_date, end_date) ->
+    ~path:Paths.Post.event_create
+    ~root:(Event []) ~render:(fun () -> [])
+    ~query:(fun ~render ?user req st ->
+        let%lwt form_result = Endpoint.form_parse ~form:create_form req in
         render @@
+        let* (name, short_name, start_date, end_date) = form_result in
         let* id =
           Api.Event.create ~st ?user ()
             ~name ~short_name ~start_date ~end_date
@@ -75,5 +77,4 @@ let post : Endpoint.t =
         in
         Ok (Endpoint.Redirect (path_attr href Paths.Page.event id))
       )
-
 

@@ -15,7 +15,7 @@ let redirect = Dream_html.redirect
 
 let csrf_tag = Dream_html.csrf_tag
 let path_attr = Dream_html.path_attr
-
+let string_attr = Dream_html.string_attr
 
 (* Include all of the things from `Dream_html.HTML` *)
 (* ************************************************************************* *)

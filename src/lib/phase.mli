@@ -23,6 +23,17 @@ type status =
   | Scoring
   | Finished
 
+type ('kind, 'target) ranking =
+  | Singles : {
+      leaders : 'target Ranking.Res.t;
+      follows : 'target Ranking.Res.t;
+    } -> (Target.single, 'target) ranking
+  | Couples : {
+      couples : 'target Ranking.Res.t;
+    } -> (Target.couple, 'target) ranking
+
+type 'target any_ranking = Any : (_, 'target) ranking -> 'target any_ranking
+
 
 (* Accessors *)
 (* ************************************************************************* *)
@@ -61,4 +72,20 @@ val mk :
   ranking_algorithm:Ranking.Algorithm.t -> t
 
 val with_status : status -> t -> t
+
+
+(* Phase rankings *)
+(* ************************************************************************* *)
+
+val map_ranking:
+  targets:('a -> 'b) ->
+  judges:('a -> 'b) ->
+  'a any_ranking ->
+  'b any_ranking
+
+val iteri:
+  targets:(Target.id -> 'a -> unit) ->
+  judges:(Target.id -> 'a -> unit) ->
+  'a any_ranking ->
+  unit
 

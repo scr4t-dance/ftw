@@ -60,18 +60,10 @@ let print_compact fmt t =
     Format.fprintf fmt "%s (%d/%d)" t.name start_year end_year
 
 
-(* Private functions *)
+(* Creation and edition *)
 (* ************************************************************************* *)
 
-(* TODO: with the lib/db/api split of the code, this code may not need to
-   be "hidden" away anymore *)
+let mk ~id ~name ~short_name ~start_date ~end_date ~public ~status =
+  { id; name; short_name; start_date; end_date; public; status; }
 
-module Private = struct
-
-  let with_status status t = { t with status }
-
-  let mk ~id ~name ~short_name ~start_date ~end_date ~public ~status =
-    { id; name; short_name; start_date; end_date; public; status; }
-
-end
-
+let with_status status t = { t with status }

@@ -62,16 +62,13 @@ val print_compact : Format.formatter -> t -> unit
 (** Compact printing. *)
 
 
-(* Private functions *)
+(* Creation and edition *)
 (* ************************************************************************* *)
 
-module Private : sig
+val mk :
+  id:id -> name:string -> short_name:string ->
+  start_date:Date.t -> end_date:Date.t ->
+  public:bool -> status:status -> t
 
-  val mk :
-    id:id -> name:string -> short_name:string ->
-    start_date:Date.t -> end_date:Date.t ->
-      public:bool -> status:status -> t
+val with_status : status -> t -> t
 
-  val with_status : status -> t -> t
-
-end

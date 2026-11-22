@@ -23,6 +23,18 @@ type t = {
   ranking_algorithm : Ranking.Algorithm.t;
 }
 
+type ('kind, 'target) ranking =
+  | Singles : {
+      leaders : 'target Ranking.Res.t;
+      follows : 'target Ranking.Res.t;
+    } -> (Target.single, 'target) ranking
+  | Couples : {
+      couples : 'target Ranking.Res.t;
+    } -> (Target.couple, 'target) ranking
+
+type 'target any_ranking = Any : (_, 'target) ranking -> 'target any_ranking
+
+
 (* Accessors *)
 (* ************************************************************************* *)
 
@@ -43,4 +55,27 @@ let mk ~id ~comp ~round ~status
     ~judge_artefact_descr ~head_judge_artefact_descr ~ranking_algorithm =
   { id; competition_id = comp; round; status;
     judge_artefact_descr; head_judge_artefact_descr; ranking_algorithm; }
+
+(* Phase rankings *)
+(* ************************************************************************* *)
+
+let map_ranking ~targets ~judges r =
+  match r with
+  | Any Singles {leaders;follows} ->
+    Any (Singles {
+        leaders = Ranking.Res.map ~targets ~judges leaders;
+        follows = Ranking.Res.map ~targets ~judges follows;
+      })
+  | Any Couples {couples} ->
+    Any (Couples {
+        couples = Ranking.Res.map ~targets ~judges couples;
+      })
+
+let iteri ~targets ~judges r =
+  match r with
+  | Any Singles {leaders;follows} ->
+    Ranking.Res.iteri ~targets ~judges leaders;
+    Ranking.Res.iteri ~targets ~judges follows
+  | Any Couples {couples} ->
+    Ranking.Res.iteri ~targets ~judges couples
 

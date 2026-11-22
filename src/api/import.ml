@@ -90,10 +90,10 @@ let bonus_of_note s =
 let dancer_ranking_res ~st r =
   Lib.Ranking.Res.map r
     ~judges:(fun dancer_id ->
-        Lib.Target.(Any (Single { role = Leader; target = Dancer.get ~st dancer_id; })))
+        Lib.Target.(Any (Single { role = Leader; target = Db.Dancer.get ~st dancer_id; })))
     ~targets:(fun heat_target_id ->
-        Heat.get_one ~st heat_target_id
-        |> Lib.Target.map_any ~f:(fun id -> Dancer.get ~st id))
+        Db.Heat.get_one ~st heat_target_id
+        |> Lib.Target.map_any ~f:(fun id -> Db.Dancer.get ~st id))
 
 
 (* Import dancers *)
@@ -107,9 +107,9 @@ let import_dancers ~st file =
           | None -> ()
           | Some [id; first_name; last_name; birthday; email] ->
             let id = int_of_string id in
-            let birthday = if birthday = "" then None else Some (Date.of_string birthday) in
+            let birthday = if birthday = "" then None else Some (Db.Date.of_string birthday) in
             let email = if email = "" then None else Some email in
-            Dancer.Private.import () ~st ~id
+            Db.Dancer.Private.import () ~st ~id
               ~first_name ~last_name ?birthday ?email
               ~as_leader:None ~as_follower:None
           | _ ->
@@ -121,13 +121,13 @@ let import_dancers ~st file =
 (* Base class for importing an event *)
 (* ************************************************************************* *)
 
-class virtual importer (st : State.t) = object(self)
+class virtual importer (st : Db.State.t) = object(self)
 
   (* === Auto-correct === *)
   (* ==================== *)
 
   val max_dist_for_autocorrect = 2
-  val mutable index = Dancer.Index.mk ~st
+  val mutable index = Db.Dancer.Index.mk ~st
   val mutable new_dancers = []
 
   method new_dancers = new_dancers
@@ -135,17 +135,17 @@ class virtual importer (st : State.t) = object(self)
   method find_or_add_dancer ~first_name ~last_name ~event:(_ : Lib.Event.id) ?birthday ?email () =
     let first_name = String.trim first_name in
     let last_name = String.trim last_name in
-    match Dancer.Index.find ~limit:max_dist_for_autocorrect index ~first_name ~last_name with
+    match Db.Dancer.Index.find ~limit:max_dist_for_autocorrect index ~first_name ~last_name with
     | Found d -> d
     | Not_found { suggestions; } ->
       let add () =
         let d =
-          Dancer.add ~st ()
+          Db.Dancer.add ~st ()
             ?birthday ?email
             ~first_name ~last_name
             ~as_leader:None ~as_follower:None
         in
-        index <- Dancer.Index.add d index;
+        index <- Db.Dancer.Index.add d index;
         new_dancers <- d :: new_dancers;
         d
       in
@@ -153,7 +153,7 @@ class virtual importer (st : State.t) = object(self)
         | [] -> add ()
         | _ :: _ ->
           let l = List.map (fun d ->
-              Dancer.Index.distance d ~first_name ~last_name, d
+              Db.Dancer.Index.distance d ~first_name ~last_name, d
             ) suggestions
           in
           begin match l with
@@ -192,7 +192,7 @@ class virtual importer (st : State.t) = object(self)
       let r = dancer_ranking_res ~st r in
       Lib.Ranking.Res.debug ~pp:(Lib.Target.print Lib.Dancer.print_compact) fmt r
     in
-    match (r : _ Phase.any_ranking) with
+    match (r : _ Lib.Phase.any_ranking) with
     | Any Singles { leaders; follows; } ->
       Logs.debug ~src (fun k->
           k "Rankings:@\nLeaders:@\n%a@\n@\nFollowers:@\n%a"
@@ -201,7 +201,7 @@ class virtual importer (st : State.t) = object(self)
       Logs.debug ~src (fun k->k "Rankings:@\n%a" pp couples)
 
   method compute_ranking ~phase =
-    Phase.ranking ~st ~phase
+    Phase.Ranking.compute ~st ~phase
 
 
   (* === Phases === *)
@@ -215,16 +215,16 @@ class virtual importer (st : State.t) = object(self)
 
   method import_phase ~event ~comp ~round t =
     let judge_artefact_descr =
-      Otoml.find t Artefact.Descr.of_toml ["judge_artefacts_descr"]
+      Otoml.find t Db.Artefact.Descr.of_toml ["judge_artefacts_descr"]
     in
     let head_judge_artefact_descr =
-      Otoml.find t Artefact.Descr.of_toml ["head_artefacts_descr"]
+      Otoml.find t Db.Artefact.Descr.of_toml ["head_artefacts_descr"]
     in
     let ranking_algorithm =
-      Otoml.find t Ranking.Algorithm.of_toml ["ranking_algorithm"]
+      Otoml.find t Db.Ranking.Algorithm.of_toml ["ranking_algorithm"]
     in
     let phase =
-      Result.get_ok @@ Phase.create ~st (Lib.Competition.id comp) round ~status:Finished
+      Result.get_ok @@ Db.Phase.create ~st (Lib.Competition.id comp) round ~status:Finished
         ~ranking_algorithm ~judge_artefact_descr ~head_judge_artefact_descr
     in
     self#import_judges ~phase t;
@@ -233,7 +233,7 @@ class virtual importer (st : State.t) = object(self)
     ()
 
   method import_phase_opt ~event ~comp ~round t =
-    match Otoml.find_opt t Otoml.get_value [Round.toml_key round] with
+    match Otoml.find_opt t Otoml.get_value [Db.Round.toml_key round] with
     | None -> ()
     | Some t -> self#import_phase ~event ~comp ~round t
 
@@ -254,7 +254,7 @@ class virtual importer (st : State.t) = object(self)
     | Competitive comp_div ->
       Lib.Results.explode r
       |> List.iter (fun (o : Lib.Results.o) ->
-          let dancer = Dancer.get ~st o.dancer in
+          let dancer = Db.Dancer.get ~st o.dancer in
           let divs =
           match (o.role : Lib.Role.t) with
             | Leader -> Lib.Dancer.as_leader dancer
@@ -283,10 +283,10 @@ class virtual importer (st : State.t) = object(self)
     (* check whether we have imported artefacts for the finals, and if so
        check the results are coherent *)
     let finals_rankings =
-      match Result.get_ok @@ Competition.round ~st comp Finals with
+      match Result.get_ok @@ Db.Competition.round ~st comp Finals with
       | None -> None
       | Some phase ->
-        let ranking = Phase.ranking ~st ~phase in
+        let ranking = Phase.Ranking.compute ~st ~phase in
         match ranking with
         | Any Singles _ -> failwith "singles ranking for a finals is not allowed"
         | Any Couples { couples; } ->
@@ -323,10 +323,10 @@ class virtual importer (st : State.t) = object(self)
           | _ -> ()
         end;
         (* compute adequate promotions *)
-        Results.promotion ~st ~event:(Result.get_ok @@ Event.get ~st event) ~comp r
-        |> List.iter (Promotion.record ~st);
+        Db.Results.promotion ~st ~event:(Result.get_ok @@ Db.Event.get ~st event) ~comp r
+        |> List.iter (Db.Promotion.record ~st);
         (* add the results **after** computing promotions *)
-        Results.add ~st r;
+        Db.Results.add ~st r;
       ) l
 
   (* === competitions === *)
@@ -335,8 +335,8 @@ class virtual importer (st : State.t) = object(self)
   method import_comp ~event t =
     let open Otoml in
     let name = Option.value ~default:"" @@ find_opt t get_string ["name"] in
-    let kind = find t Kind.of_toml ["kind"] in
-    let category = find t Category.of_toml ["category"] in
+    let kind = find t Db.Kind.of_toml ["kind"] in
+    let category = find t Db.Category.of_toml ["category"] in
     let n_leaders = find t Otoml.get_integer ["leaders"] in
     let n_follows = find t Otoml.get_integer ["follows"] in
     let check_divs = find_opt t Otoml.get_boolean ["check_divs"] in
@@ -344,16 +344,16 @@ class virtual importer (st : State.t) = object(self)
     let comp =
       match find_opt t get_integer ["id"] with
       | None ->
-        Result.get_ok @@ Competition.create ()
+        Result.get_ok @@ Db.Competition.create ()
           ~st ~public ~status:Finished
           ~event_id:event ~name ~kind ~category
           ~n_leaders ~n_follows ?check_divs
       | Some id ->
-        Result.get_ok @@ Competition.import ()
+        Result.get_ok @@ Db.Competition.import ()
           ~st ~id ~public ~status:Finished
           ~event_id:event ~name ~kind ~category
           ~n_leaders ~n_follows ?check_divs;
-        Result.get_ok @@ Competition.get ~st id
+        Result.get_ok @@ Db.Competition.get ~st id
     in
     self#import_bibs ~event ~comp t;
     self#import_phases ~event ~comp t;
@@ -377,7 +377,7 @@ class virtual importer (st : State.t) = object(self)
         | 1 -> First
         | _ -> failwith (Format.asprintf "not a correct reform id: %d" reform_id)
       in
-      Reform.apply ~st ~event reform
+      Db.Reform.apply ~st ~event reform
 
   (* === event === *)
   (* ============= *)
@@ -387,15 +387,15 @@ class virtual importer (st : State.t) = object(self)
     let t = find t get_value ["event"] in
     let name = find t get_string ["name"] in
     let short_name = Option.value ~default:"" (find_opt t get_string ["short"]) in
-    let start_date = find t Date.of_toml ["start_date"] in
-    let end_date = find t Date.of_toml ["end_date"] in
+    let start_date = find t Db.Date.of_toml ["start_date"] in
+    let end_date = find t Db.Date.of_toml ["end_date"] in
     let public = Option.value ~default:true (find_opt t get_boolean ["public"]) in
     let event =
       match find_opt t get_integer ["id"] with
       | None ->
-        Result.get_ok @@ Event.create ~st ~name ~short_name ~start_date ~end_date ~public ~status:Finished
+        Result.get_ok @@ Db.Event.create ~st ~name ~short_name ~start_date ~end_date ~public ~status:Finished
       | Some id ->
-        Result.get_ok @@ Event.import ~st ~id ~name ~short_name ~start_date ~end_date ~public ~status:Finished;
+        Result.get_ok @@ Db.Event.import ~st ~id ~name ~short_name ~start_date ~end_date ~public ~status:Finished;
         id
     in
     begin match find_opt t get_value ["comps"] with
@@ -451,7 +451,7 @@ class ftw_1 st = object(self)
     match bib_opt with
     | None -> ()
     | Some bib ->
-      Bib.add ~st ~competition ~target:(Lib.Target.Any single_target) ~bib;
+      Db.Bib.add ~st ~competition ~target:(Lib.Target.Any single_target) ~bib;
       bibs <- Lib.Id.Map.add bib single_target bibs
 
   method import_bibs_tsv ~event ~competition ~first_name ~last_name ~leader_bib ~follow_bib tsv =
@@ -608,16 +608,16 @@ class ftw_1 st = object(self)
     in
     (* Set judges *)
     let panel = make_singles_panel leader_judges follow_judges in
-    Judge.set ~st ~phase panel;
+    Db.Judge.set ~st ~phase panel;
     (* add notes *)
     let add_heat_and_artefact ~role (dancer_id, (artefacts, bonus)) =
-      let target = Heat.add_single ~st ~phase ~heat:1 ~role dancer_id in
+      let target = Db.Heat.add_single ~st ~phase ~heat:1 ~role dancer_id in
       List.iter (fun (judge, artefact) ->
-          Artefact.set ~st ~judge ~target artefact
+          Db.Artefact.set ~st ~judge ~target artefact
         ) artefacts;
       match bonus with
       | None | Some 0 -> ()
-      | Some b -> Bonus.set ~st ~target b
+      | Some b -> Db.Bonus.set ~st ~target b
     in
     List.iter (add_heat_and_artefact ~role:Leader) leader_artefacts;
     List.iter (add_heat_and_artefact ~role:Follower) follow_artefacts;
@@ -654,21 +654,21 @@ class ftw_1 st = object(self)
       ) ["artefacts"]
     in
     let panel = make_couples_panel judges in
-    Judge.set ~st ~phase panel;
+    Db.Judge.set ~st ~phase panel;
     (* add notes *)
     let add_heat_and_artefact ((leader, follower), (artefacts, bonus)) =
-      let target = Heat.add_couple ~st ~phase ~heat:1 ~leader ~follower in
+      let target = Db.Heat.add_couple ~st ~phase ~heat:1 ~leader ~follower in
       List.iter (fun (judge, artefact) ->
-          Artefact.set ~st ~judge ~target artefact
+          Db.Artefact.set ~st ~judge ~target artefact
         ) artefacts;
       match bonus with
       | None -> ()
-      | Some b -> Bonus.set ~st ~target b
+      | Some b -> Db.Bonus.set ~st ~target b
     in
     List.iter add_heat_and_artefact artefacts
 
   method import_artefacts ~event ~phase t =
-    let comp = Result.get_ok @@ Competition.get ~st (Lib.Phase.competition phase) in
+    let comp = Result.get_ok @@ Db.Competition.get ~st (Lib.Phase.competition phase) in
     match Lib.Competition.kind comp, Lib.Phase.round phase with
     | Jack_and_Jill, (Prelims | Octofinals | Quarterfinals | Semifinals) ->
       self#import_singles_artefacts ~event ~phase t;
@@ -710,7 +710,7 @@ class ftw_1 st = object(self)
     let dancer = self#find_or_add_dancer ~event ~first_name ~last_name () in
     let result = self#parse_result res in
     let p =
-      Lib.Results.points ~event:(Result.get_ok @@ Event.get ~st event) ~comp ~role result
+      Lib.Results.points ~event:(Result.get_ok @@ Db.Event.get ~st event) ~comp ~role result
     in
     let target =
       Lib.Target.(Any (Single { role;
@@ -736,10 +736,10 @@ class ftw_1 st = object(self)
     in
     let result = self#parse_result res in
     let leader_points =
-      Lib.Results.points ~event:(Result.get_ok @@ Event.get ~st event) ~comp ~role:Leader result
+      Lib.Results.points ~event:(Result.get_ok @@ Db.Event.get ~st event) ~comp ~role:Leader result
     in
     let follow_points =
-      Lib.Results.points ~event:(Result.get_ok @@ Event.get ~st event) ~comp ~role:Follower result
+      Lib.Results.points ~event:(Result.get_ok @@ Db.Event.get ~st event) ~comp ~role:Follower result
     in
     let target =
       Lib.Target.(Any (Couple {
@@ -815,12 +815,12 @@ class ftw_2 st ~stable = object(_self)
          dancers with stable ids, so the file should use dancer id and never bibs *)
       ()
     else begin
-      match Otoml.find_opt t (Otoml.get_array Dancer.of_toml) ["dancers"] with
+      match Otoml.find_opt t (Otoml.get_array Db.Dancer.of_toml) ["dancers"] with
       | None -> ()
       | Some l ->
         List.iter (fun d ->
             let stable_dancer =
-              Dancer.add ~st ()
+              Db.Dancer.add ~st ()
                 ?email:(Lib.Dancer.email d)
                 ?birthday:(Lib.Dancer.birthday d)
                 ~last_name:(Lib.Dancer.last_name d)
@@ -837,7 +837,7 @@ class ftw_2 st ~stable = object(_self)
       match Lib.Id.Map.find_opt id_in_file dancer_map with
       | Some id -> id
       | None ->
-        begin match Dancer.get ~st id_in_file with
+        begin match Db.Dancer.get ~st id_in_file with
           | _ -> id_in_file
           | exception Not_found -> failwith (Format.asprintf "dancer id not in db: %d" id_in_file)
         end
@@ -848,13 +848,13 @@ class ftw_2 st ~stable = object(_self)
 
 
   method import_judges ~phase t =
-    let comp = Result.get_ok @@ Competition.get ~st (Lib.Phase.competition phase) in
-    let panel = Otoml.find_exn t Judge.panel_of_toml ["judges"] in
+    let comp = Result.get_ok @@ Db.Competition.get ~st (Lib.Phase.competition phase) in
+    let panel = Otoml.find_exn t Db.Judge.panel_of_toml ["judges"] in
     match Lib.Competition.kind comp, Lib.Phase.round phase, panel with
     | Jack_and_Jill, (Prelims | Octofinals | Quarterfinals | Semifinals), Singles _
     | Jack_and_Jill, Finals, Couples _
     | (Routine | Strictly | High_low _), _, Couples _ ->
-      Judge.set ~st ~phase:(Lib.Phase.id phase) panel
+      Db.Judge.set ~st ~phase:(Lib.Phase.id phase) panel
     | _ ->
       Logs.err ~src (fun k->k "Incoherent judge panel for phase")
 
@@ -864,13 +864,13 @@ class ftw_2 st ~stable = object(_self)
   val mutable heat_target_map = Lib.Id.Map.empty
 
   method import_heats ~phase t =
-    let comp = Result.get_ok @@ Competition.get ~st (Lib.Phase.competition phase) in
+    let comp = Result.get_ok @@ Db.Competition.get ~st (Lib.Phase.competition phase) in
     match Lib.Competition.kind comp, Lib.Phase.round phase with
     | Jack_and_Jill, (Prelims | Octofinals | Quarterfinals | Semifinals) ->
-      let heats = Otoml.find_exn t Heat.regular_of_toml ["heats"] in
+      let heats = Otoml.find_exn t Db.Heat.regular_of_toml ["heats"] in
       let aux ~heat ~role single =
         let new_id =
-          Heat.add_single
+          Db.Heat.add_single
             ~st ~phase:(Lib.Phase.id phase)
             ~heat ~role (Lib.Target.Single.dancer (Lib.Target.With_id.target single))
         in
@@ -884,11 +884,11 @@ class ftw_2 st ~stable = object(_self)
       Array.iteri aux heats.heats
     | Jack_and_Jill, Finals
     | (Routine | Strictly | High_low _), _ ->
-      let heats = Otoml.find_exn t Heat.regular_of_toml ["heats"] in
+      let heats = Otoml.find_exn t Db.Heat.regular_of_toml ["heats"] in
       let aux heat (couples_heat : Lib.Heat.one) =
         List.iter (fun couple ->
             let new_id =
-              Heat.add_couple
+              Db.Heat.add_couple
                 ~st ~phase:(Lib.Phase.id phase) ~heat
                 ~leader:(Lib.Target.Couple.leader (Lib.Target.With_id.target couple))
                 ~follower:(Lib.Target.Couple.follower (Lib.Target.With_id.target couple))
@@ -901,11 +901,11 @@ class ftw_2 st ~stable = object(_self)
 
   method import_artefacts ~event:_ ~phase t =
     let aux descr field =
-      let parse = Otoml.get_array (Artefact.Targeted.of_toml ~descr) in
+      let parse = Otoml.get_array (Db.Artefact.Targeted.of_toml ~descr) in
       let l = Otoml.find_exn t parse [field] in
-      List.iter (fun ({ judge; target; artefact; } : Artefact.Targeted.t) ->
+      List.iter (fun ({ judge; target; artefact; } : Db.Artefact.Targeted.t) ->
           let new_id = Lib.Id.Map.find target heat_target_map in
-          Artefact.set ~st ~judge ~target:new_id artefact
+          Db.Artefact.set ~st ~judge ~target:new_id artefact
         ) l
     in
     aux (Lib.Phase.head_judge_artefact_descr phase) "head_artefacts";
@@ -918,8 +918,8 @@ class ftw_2 st ~stable = object(_self)
 
   method parse_results_list ~event:_ ~comp t =
     Otoml.get_array (fun t ->
-        let target = Otoml.find t (Target.of_toml ~of_toml:Results.p_of_toml) ["target"] in
-        let result = Otoml.find t Results.of_toml ["result"] in
+        let target = Otoml.find t (Db.Target.of_toml ~of_toml:Db.Results.p_of_toml) ["target"] in
+        let result = Otoml.find t Db.Results.of_toml ["result"] in
         let r : Lib.Results.r = {
           competition = (Lib.Competition.id comp);
           result; target;

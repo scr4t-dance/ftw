@@ -44,7 +44,7 @@ let conv =
        let end_date = Date.of_string end_date in
        let public = public <> 0 in
        let status = Option.get @@ status_of_enum status in (* TODO: proper error ? *)
-       Private.mk ~id ~name ~short_name ~start_date ~end_date ~public ~status)
+       mk ~id ~name ~short_name ~start_date ~end_date ~public ~status)
 
 let get ~st id =
   let@? () = __POS__ %> msg "Fetching event with id=%a" Lib.Id.print id in

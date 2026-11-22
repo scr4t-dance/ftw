@@ -1,6 +1,8 @@
 
 (* This file is free software, part of FTW. See file "LICENSE" for more information *)
 
+open! Syntax
+
 (* Type defs *)
 (* ************************************************************************* *)
 
@@ -19,3 +21,4 @@ val check : st:State.t -> ?user:User.t -> t -> bool
 
 val ensure : st:State.t -> ?user:User.t -> t -> unit Syntax.res
 
+val all_allowed : 'a res list -> 'a list res

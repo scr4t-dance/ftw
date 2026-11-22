@@ -95,14 +95,15 @@ let login_form =
 let login : Endpoint.t =
   Endpoint.htmx_post ()
     ~path:Paths.Htmx.login
-    ~form:login_form ~render:(fun (state : form_state) -> [form state])
-    ~query:(fun ~render ?user:_ req st (username, password) ->
-        let bad_data descr =
-          render @@ ok @@ `Body { descr; csrf_tag = csrf_tag req; }
-        in
+    ~render:(fun (state : form_state) -> [form state])
+    ~query:(fun ~render ?user:_ req st ->
+        let%lwt form_result = Endpoint.form_parse ~form:login_form req in
+        render @@
+        let bad_data descr = ok @@ `Body { descr; csrf_tag = csrf_tag req; } in
+        let* username, password = form_result in
         match Api.User.authenticate ~st ~username ~pwd:password with
         | `Ok user ->
-          render @@ ok @@ `Redirect (
+          ok @@ `Redirect (
             let%lwt () = User.set req user in
             Lwt.return ((Paths.apply Paths.Page.index) |> Paths.render))
         | `Bad_passwd -> bad_data (Bad_passwd { username; })

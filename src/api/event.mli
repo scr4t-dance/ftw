@@ -3,7 +3,7 @@
 
 open! Syntax
 
-(* Events API *)
+(* Events getters *)
 (* ************************************************************************* *)
 
 (** Get an event details from its id. *)
@@ -19,6 +19,18 @@ val list_before :
   st:State.t -> ?user:User.t ->
   n:int -> Lib.Event.id option -> Lib.Event.id list res
 
+val competitions :
+  st:State.t -> ?user:User.t ->
+  Lib.Event.t -> Lib.Competition.id list res
+
+val promotions :
+  st:State.t -> ?user:User.t ->
+  Lib.Event.t -> Lib.Promotion.t list res
+
+
+(* Events setters *)
+(* ************************************************************************* *)
+
 val create :
   st:State.t -> ?user:User.t ->
   name:string -> short_name:string ->
@@ -26,7 +38,5 @@ val create :
   public:bool -> status:Lib.Event.status ->
   unit -> Lib.Event.id res
 
-val competitions :
-  st:State.t -> ?user:User.t ->
-  Lib.Event.t -> Lib.Competition.id list res
-
+val update :
+  st:State.t -> ?user:User.t -> Lib.Event.t -> unit res

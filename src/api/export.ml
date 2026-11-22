@@ -18,7 +18,7 @@ let append_dancers file l =
       Format.fprintf fmt "%d	%s	%s	%s	%s@\n"
         (Lib.Dancer.id d)
         (Lib.Dancer.first_name d) (Lib.Dancer.last_name d)
-        (match Lib.Dancer.birthday d with None -> "" | Some date -> Date.to_string date)
+        (match Lib.Dancer.birthday d with None -> "" | Some date -> Db.Date.to_string date)
         (match Lib.Dancer.email d with None -> "" | Some email -> email)
     ) l
 
@@ -27,11 +27,11 @@ let append_dancers file l =
 (* ************************************************************************* *)
 
 let export_results ~st comp =
-  let results = Results.find ~st (`Competition comp) in
+  let results = Db.Results.find ~st (`Competition comp) in
   [ "results", Otoml.array (List.map (fun (res : Lib.Results.r) ->
         Otoml.inline_table [
-          "target", Target.to_toml ~to_toml:Results.p_to_toml res.target;
-          "result", Results.to_toml res.result;
+          "target", Db.Target.to_toml ~to_toml:Db.Results.p_to_toml res.target;
+          "result", Db.Results.to_toml res.result;
         ]) results)
   ]
 
@@ -43,8 +43,8 @@ let all_singles_artefacts ~st ~phase
   let aux ~judging ~descr judge =
     let aux single =
       let target = Lib.Target.With_id.id single in
-      let artefact = Artefact.get ~descr ~st ~judge ~target in
-      Artefact.Targeted.to_toml { judge; target; artefact; }
+      let artefact = Db.Artefact.get ~descr ~st ~judge ~target in
+      Db.Artefact.Targeted.to_toml { judge; target; artefact; }
     in
     List.concat_map (fun (heat : Lib.Heat.one) ->
         match (judging : Lib.Judging.t) with
@@ -59,7 +59,7 @@ let all_singles_artefacts ~st ~phase
           assert false
       ) (heats.unallocated :: Array.to_list heats.heats)
   in
-  match Judge.get ~st ~phase with
+  match Db.Judge.get ~st ~phase with
   | Couples _ -> assert false
   | Singles { leaders; followers; head; } ->
     Otoml.array (
@@ -75,8 +75,8 @@ let all_couples_artefacts ~st ~phase
   let aux ~judging ~descr judge =
     let aux couple =
       let target = Lib.Target.With_id.id couple in
-      let artefact = Artefact.get ~descr ~st ~judge ~target in
-      Artefact.Targeted.to_toml { judge; target; artefact; }
+      let artefact = Db.Artefact.get ~descr ~st ~judge ~target in
+      Db.Artefact.Targeted.to_toml { judge; target; artefact; }
     in
     List.concat_map (fun (heat : Lib.Heat.one) ->
         match (judging : Lib.Judging.t) with
@@ -86,7 +86,7 @@ let all_couples_artefacts ~st ~phase
           assert false
       ) (heats.unallocated :: Array.to_list heats.heats)
   in
-  match Judge.get ~st ~phase with
+  match Db.Judge.get ~st ~phase with
   | Couples { couples; head; } ->
     Otoml.array (
       List.concat_map (aux ~judging:Couples ~descr:judge_artefacts) couples
@@ -101,35 +101,35 @@ let export_phase ~st phase =
   let judge_artefacts = Lib.Phase.judge_artefact_descr phase in
   let head_artefacts = Lib.Phase.head_judge_artefact_descr phase in
   let ranking_algorithm = Lib.Phase.ranking_algorithm phase in
-  let judge_panel = Judge.get ~st ~phase:(Lib.Phase.id phase) in
+  let judge_panel = Db.Judge.get ~st ~phase:(Lib.Phase.id phase) in
   let heats_toml, judge_artefacts_toml, head_artefacts_toml =
     match judge_panel with
     | Couples _ ->
-      let (Regular heats) = Heat.get ~st ~phase:(Lib.Phase.id phase) in
-      let heats_toml = Heat.regular_to_toml heats in
+      let (Regular heats) = Db.Heat.get ~st ~phase:(Lib.Phase.id phase) in
+      let heats_toml = Db.Heat.regular_to_toml heats in
       let judge_artefacts_toml, head_artefacts_toml =
         all_couples_artefacts ~st ~phase:(Lib.Phase.id phase) ~judge_artefacts ~head_artefacts heats
       in
       heats_toml, judge_artefacts_toml, head_artefacts_toml
     | Singles _ ->
-      let (Regular heats) = Heat.get ~st ~phase:(Lib.Phase.id phase) in
-      let heats_toml = Heat.regular_to_toml heats in
+      let (Regular heats) = Db.Heat.get ~st ~phase:(Lib.Phase.id phase) in
+      let heats_toml = Db.Heat.regular_to_toml heats in
       let judge_artefacts_toml, head_artefacts_toml =
         all_singles_artefacts ~st ~phase:(Lib.Phase.id phase) ~judge_artefacts ~head_artefacts heats
       in
       heats_toml, judge_artefacts_toml, head_artefacts_toml
   in
   let t = Otoml.table [
-      "judge_artefacts_descr", Artefact.Descr.to_toml judge_artefacts;
-      "head_artefacts_descr", Artefact.Descr.to_toml head_artefacts;
-      "ranking_algorithm", Ranking.Algorithm.to_toml ranking_algorithm;
-      "judges", Judge.panel_to_toml judge_panel;
+      "judge_artefacts_descr", Db.Artefact.Descr.to_toml judge_artefacts;
+      "head_artefacts_descr", Db.Artefact.Descr.to_toml head_artefacts;
+      "ranking_algorithm", Db.Ranking.Algorithm.to_toml ranking_algorithm;
+      "judges", Db.Judge.panel_to_toml judge_panel;
       "heats", heats_toml;
       "head_artefacts", head_artefacts_toml;
       "judge_artefacts", judge_artefacts_toml;
     ]
   in
-  let toml_key = Round.toml_key (Lib.Phase.round phase) in
+  let toml_key = Db.Round.toml_key (Lib.Phase.round phase) in
   toml_key, t
 
 let export_phases ~st phases =
@@ -155,13 +155,13 @@ let comp_name comp =
 let export_comp ~st comp =
   Logs.debug ~src (fun k->k "Exporting competition %d" (Lib.Competition.id comp));
   let results_fields = export_results ~st comp in
-  let phases = Result.get_ok @@ Competition.phases ~st comp in
+  let phases = Result.get_ok @@ Db.Competition.phases ~st comp in
   let phases_fields = export_phases ~st phases in
   let t = Otoml.table (
       ("id", Otoml.integer (Lib.Competition.id comp)) ::
       ("name", Otoml.string (Lib.Competition.name comp)) ::
-      ("kind", Kind.to_toml (Lib.Competition.kind comp)) ::
-      ("category", Category.to_toml (Lib.Competition.category comp)) ::
+      ("kind", Db.Kind.to_toml (Lib.Competition.kind comp)) ::
+      ("category", Db.Category.to_toml (Lib.Competition.category comp)) ::
       ("leaders", Otoml.integer (Lib.Competition.n_leaders comp)) ::
       ("follows", Otoml.integer (Lib.Competition.n_follows comp)) ::
       ("check_divs", Otoml.boolean (Lib.Competition.check_divs comp)) ::
@@ -183,14 +183,14 @@ let export_comps ~st comps =
 let event_toml ~st ~local event_id =
   Logs.debug ~src (fun k->k "Exporting event %d" event_id);
   let format = if not local then "ftw.2" else assert false (* TODO: add local event export *) in
-  let event = Result.get_ok @@ Event.get ~st event_id in
-  let comps = Result.get_ok @@ Competition.from_event ~st (Lib.Event.id event) in
+  let event = Result.get_ok @@ Db.Event.get ~st event_id in
+  let comps = Result.get_ok @@ Db.Competition.from_event ~st (Lib.Event.id event) in
   let comp_fields = export_comps ~st comps in
   let id = Otoml.integer (Lib.Event.id event) in
   let name = Otoml.string (Lib.Event.name event) in
   let short_name = Otoml.string (Lib.Event.short_name event) in
-  let start_date = Date.to_toml (Lib.Event.start_date event) in
-  let end_date = Date.to_toml (Lib.Event.end_date event) in
+  let start_date = Db.Date.to_toml (Lib.Event.start_date event) in
+  let end_date = Db.Date.to_toml (Lib.Event.end_date event) in
   Otoml.table [
     "config", Otoml.table [
       "format", Otoml.string format;

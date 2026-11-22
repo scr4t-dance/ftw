@@ -17,13 +17,21 @@ module Result = struct
     | _, (Error _ as r) -> r
     | Ok v0, Ok v1 -> Ok (v0, v1)
 
-  let all l =
-    let rec aux acc = function
-      | [] -> ok (List.rev acc)
-      | Ok x :: r -> aux (x :: acc) r
-      | (Error _ as res) :: _ -> res
-    in
-    aux [] l
+  module List = struct
+
+    let rec iter f = function
+      | [] -> ok ()
+      | x :: r -> bind (f x) (fun () -> iter f r)
+
+    let all l =
+      let rec aux acc = function
+        | [] -> ok (List.rev acc)
+        | Ok x :: r -> aux (x :: acc) r
+        | (Error _ as res) :: _ -> res
+      in
+      aux [] l
+
+  end
 
 end
 

@@ -18,7 +18,7 @@ let init (options : Options.init) =
         | None ->
           Logs.warn ~src (fun k->k "No dancer list provided")
         | Some file ->
-          Ftw_db.Import.import_dancers ~st file
+          Ftw_api.Import.import_dancers ~st file
       )
 
 (* Event Import *)
@@ -32,7 +32,7 @@ let import (options : Options.import) =
   in
   Ftw_db.State.atomically ~st
     ~f:(fun st ->
-        match Ftw_db.Import.import_event ~st options.ev_path with
+        match Ftw_api.Import.import_event ~st options.ev_path with
         | Ok _ev_ids -> ()
         | Error msg ->
           Logs.err ~src (fun k->k "Import failed: %s" msg);
@@ -49,7 +49,7 @@ let export (options : Options.export) =
       ~user_path:options.user_db_path
   in
   Ftw_db.State.atomically ~st ~f:(fun st ->
-    match Ftw_db.Export.export_event
+    match Ftw_api.Export.export_event
             ~st options.out_path options.ev_id with
     | Ok _ -> ()
     | Error () -> raise Exit

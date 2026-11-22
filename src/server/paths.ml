@@ -25,8 +25,6 @@ module Page = struct
 
   let%path judges = "/judges"
 
-
-
   let%path dancers = "/dancers"
   let%path dancer = "/dancer/%d"
 
@@ -55,8 +53,6 @@ module Htmx = struct
   let%path set_passwd = "/htmx/setpwd"
 
   let events = Dream_html.path "/htmx/events" "/htmx/events?before=%d"
-
-
 
   let%path event_reg = "/htmx/event/%d/reg"
   let%path event_start = "/htmx/event/%d/start"

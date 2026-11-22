@@ -1,16 +1,10 @@
 
 (* This file is free software, part of FTW. See file "LICENSE" for more information *)
 
+open Lib.Attendee
+
 (* Type definitions *)
 (* ************************************************************************* *)
-
-type t = {
-  first_name : string;
-  last_name : string;
-}
-
-let last_name t = t.last_name
-let first_name t = t.first_name
 
 let db = State.Main
 
@@ -44,9 +38,9 @@ let get ~st ~ev =
 (* Fuzzy *)
 (* ************************************************************************* *)
 
-(* quite inefficient, TODO: do it better *)
+(* quite inefficient, TODO: do it better, cache some parts in the Api state *)
 module Fuzzy = struct
-  
+
   module M = Map.Make(String)
 
   let search ~st ~ev ~pattern =

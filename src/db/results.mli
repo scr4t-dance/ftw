@@ -40,9 +40,10 @@ val promotion :
   comp:Lib.Competition.t ->
   Lib.Results.r -> Lib.Promotion.t list
 
+(*
 val promotions_for_comp :
   st:State.t ->
   event:Lib.Event.t ->
   comp:Lib.Competition.t ->
   Lib.Promotion.t list
-
+*)

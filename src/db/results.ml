@@ -204,7 +204,7 @@ let promotion ~st ~event ~comp result =
     adv = lazy (all_points ~st ~dancer:dancer_id ~role ~div:Advanced);
   } in
   Lib.Promotion.compute ~get_dancer ~event ~comp ~current_points ~result
-
+(*
 let for_comp ~st comp =
   let map = ref Lib.Id.Map.empty in
   let update dancer role ~f =
@@ -240,7 +240,7 @@ let for_comp ~st comp =
     | Some phase ->
       let ranking =
         Phase.ranking ~st ~phase
-        |> Phase.map_ranking
+        |> Lib.Phase.map_ranking
           ~judges:(fun dancer_id ->
               Lib.Target.(Any (Single { role = Leader; target = dancer_id; })))
           ~targets:(fun heat_target_id ->
@@ -275,4 +275,4 @@ let promotions_for_comp ~st ~event ~comp =
       aux dancer_id as_leader Leader
         (aux dancer_id as_follow Follower acc)
     ) (for_comp ~st comp) []
-
+*)
