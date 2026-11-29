@@ -17,12 +17,11 @@ type Lib.Error.descr +=
   | Not_found
   | Conv_error of { msg : msg; }
 
-let wrap f () =
-  (* TODO: handle the other errors that can be raise by Sqlite3_utils *)
-  try f () with
+let () =
+  Lib.Syntax.register_exn_handler @@ function
   | Sqlite3_utils.RcError Sqlite3_utils.Rc.NOTFOUND ->
-    Error (Lib.Error.mk Not_found)
-
+    Some (Lib.Error.mk Not_found)
+  | _ -> None
 
 (* DB access *)
 (* ************************************************************************* *)

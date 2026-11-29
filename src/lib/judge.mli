@@ -7,6 +7,12 @@
 type id = Id.t
 (** Alias for ids *)
 
+type switch = {
+  dancers : Dancer.id list;
+  head : Dancer.id option;
+}
+(** Judge Panel for a phase with individual scoring with switchers. *)
+
 type singles = {
   leaders : Dancer.id list;
   followers : Dancer.id list;
@@ -20,9 +26,17 @@ type couples = {
 }
 (** Judge panel for a phase with couple scoring. *)
 
+type trouples = {
+  trouples : Dancer.id list;
+  head : Dancer.id option;
+}
+(** Judge panel for a phase with trouple scoring. *)
+
 type panel =
+  | Switch of switch
   | Singles of singles
-  | Couples of couples (**)
+  | Couples of couples
+  | Trouples of trouples (**)
 (** General type for a panel of judges. *)
 
 val print : Format.formatter -> panel -> unit

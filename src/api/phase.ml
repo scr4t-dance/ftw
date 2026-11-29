@@ -5,27 +5,52 @@ open! Syntax
 
 open Lib.Phase
 
+(* Helpers *)
+(* ************************************************************************* *)
+
+let find_comp ~st ?comp phase =
+  match comp with
+  | Some comp -> ok comp
+  | None -> Db.Competition.get ~st:(State.db st) (Lib.Phase.competition phase)
+
+let find_ev ~st ?ev comp =
+  match ev with
+  | Some ev -> ok ev
+  | None -> Db.Event.get ~st:(State.db st) (Lib.Competition.event comp)
+
+
 (* Phase getters *)
 (* ************************************************************************* *)
 
 let get ~st ?user ?ev ?comp id =
   let* phase = Db.Phase.get ~st:(State.db st) id in
-  let* comp =
-    match comp with
-    | Some comp -> ok comp
-    | None -> Db.Competition.get ~st:(State.db st) (Lib.Phase.competition phase)
-  in
-  let* ev =
-    match ev with
-    | Some ev -> ok ev
-    | None -> Db.Event.get ~st:(State.db st) (Lib.Competition.event comp)
-  in
+  let* comp = find_comp ~st ?comp phase in
+  let* ev = find_ev ~st ?ev comp in
   let* () = Permission.ensure ~st ?user (View_phase { ev; comp; phase; }) in
   ok phase
 
 
 (* Phase setters *)
 (* ************************************************************************* *)
+
+let clear_and_delete ~st ?user ?ev ?comp phase =
+  (* TODO: check that there are no artefacts or other data related to
+     the phase ? or delete them also ? though that seems dangerous *)
+  let* comp = find_comp ~st ?comp phase in
+  let* ev = find_ev ~st ?ev comp in
+  let* () = Permission.ensure ~st ?user (Edit_comp { ev; comp; }) in
+  let () = Db.Judge.clear ~st:(State.db st) ~phase:(Lib.Phase.id phase) in
+  let* () = Db.Phase.delete ~st:(State.db st) (Lib.Phase.id phase) in
+  ok ()
+
+let update ~st ?user ?ev ?comp phase =
+  let* comp = find_comp ~st ?comp phase in
+  let* ev = find_ev ~st ?ev comp in
+  let* () = Permission.ensure ~st ?user (Edit_phase { ev; comp; phase; }) in
+  let* () = Db.Phase.update ~st:(State.db st) phase in
+  ok ()
+
+
 
 (* Phase ranking *)
 (* ************************************************************************* *)
@@ -36,7 +61,7 @@ module Ranking = struct
      structure/file, to gold all artefacts for a phase, so that this function
      can take a matrix and phase as argument, and then be in `lib` *)
 
-  let compute ~st ~phase =
+  let compute ~st ~comp ~phase =
     let ranking_algorithm = ranking_algorithm phase in
     let get_artefact ~head ~judge ~target =
       let descr =
@@ -47,7 +72,7 @@ module Ranking = struct
       try Some (Db.Artefact.get ~st ~judge ~target ~descr)
       with Not_found -> None
     in
-    match Db.Heat.get ~st ~phase:(id phase), Db.Judge.get ~st ~phase:(id phase) with
+    match Db.Heat.get ~st ~comp ~phase, Db.Judge.get ~st ~phase:(id phase) with
     | Regular reg, Singles panel ->
       let _map, leaders, follows = Db.Heat.all_single_judgement_targets reg in
       let leaders =
@@ -82,6 +107,7 @@ module Ranking = struct
           ~t:ranking_algorithm
       in
       Any (Couples { couples; })
+    | _ -> assert false (* TODO: fix this *)
 
   let targets_in_range any n m =
     let aux acc (_rank, target) = target :: acc in

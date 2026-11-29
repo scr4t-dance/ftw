@@ -1,3 +1,5 @@
+(* Disable the unused warning *)
+[@@@warning "-32"]
 
 module Db = Ftw_db
 module Lib = Ftw_lib
@@ -83,7 +85,7 @@ let create_jj ~st ~ev ~div ~head ~judges_leaders ~judges_follows () =
   in
   ()
 
-let _create_strictly ~st ~ev ~name ~head ~judges () =
+let create_strictly ~st ~ev ~name ~head ~judges () =
   let comp =
     Result.get_ok @@ Db.Competition.create ()
       ~st ~event_id:ev ~name
@@ -122,8 +124,47 @@ let _create_strictly ~st ~ev ~name ~head ~judges () =
   in
   comp
 
+let _create_switch_jj ~st ~ev ~name ~head ~judges =
+  let comp =
+    Result.get_ok @@ Db.Competition.create ()
+      ~st ~event_id:ev ~name
+      ~public:false ~status:Distribution
+      ~n_leaders:0 ~n_follows:0
+      ~kind:Switch_JJ ~category:(Non_competitive Regular)
+  in
+  let () = Db.Position.add ~st ~user:(user head) (Head_Judge {ev;comp = Lib.Competition.id comp}) in
+  let prelims =
+    Result.get_ok @@ Db.Phase.create ~st ~status:Inactive
+      (Lib.Competition.id comp) Prelims
+      ~ranking_algorithm
+      ~judge_artefact_descr:(Yans criterions)
+      ~head_judge_artefact_descr:(Yans { criterions = ["*"]})
+  in
+  let () = List.iter (fun t -> Db.Position.add ~st ~user:(user t) (Judge {ev; comp = Lib.Competition.id comp; phase = Lib.Phase.id prelims; })) judges in
+  let () =
+    Db.Judge.set ~st ~phase:(Lib.Phase.id prelims) (Couples {
+      head = Some (dancer head);
+      couples = List.map dancer judges;
+    })
+  in
+  let finals =
+    Result.get_ok @@ Db.Phase.create ~st ~status:Inactive
+      (Lib.Competition.id comp) Finals
+      ~ranking_algorithm:(RPSS ())
+      ~judge_artefact_descr:Ranking
+      ~head_judge_artefact_descr:Ranking
+  in
+  let () = List.iter (fun t -> Db.Position.add ~st ~user:(user t) (Judge {ev; comp = Lib.Competition.id comp; phase = Lib.Phase.id finals; })) judges in
+  let () =
+    Db.Judge.set ~st ~phase:(Lib.Phase.id finals) (Couples {
+      head = Some (dancer head);
+      couples = List.map dancer judges;
+    })
+  in
+  comp
 
-let _create_all_in ~st ~ev ~head ~judges ~high () =
+
+let create_all_in ~st ~ev ~head ~judges ~high () =
   let comp =
     Result.get_ok @@ Db.Competition.create ()
       ~st ~event_id:ev
@@ -168,53 +209,91 @@ let exec ~st () =
   let admin = Db.User.create ~st ~email:"" ~username:"admin" ~pwd:"passwd" ~dancer_id:19 in
   let () = Db.Position.add ~st ~user:admin Admin in
 
-  let clerk = Db.User.create ~st ~email:"" ~username:"clerk" ~pwd:"spooky" ~dancer_id:119 in
+  let clerk = Db.User.create ~st ~email:"" ~username:"clerk" ~pwd:"funky" ~dancer_id:119 in
 
-  let _lea = mk ~st ~dancer:2 ~username:"lea" ~pwd:"aleatoire" in
-  let _bivas = mk ~st ~dancer:47 ~username:"bivas" ~pwd:"suisse" in
-  let _riri = mk ~st ~dancer:158 ~username:"riri" ~pwd:"rossi" in
-  let _mathilde = mk ~st ~dancer:50 ~username:"mathilde" ~pwd:"maman" in
-  let _marianne = mk ~st ~dancer:160 ~username:"marianne" ~pwd:"chateau" in
-  let _gaelle = mk ~st ~dancer:117 ~username:"gaelle" ~pwd:"moto" in
-  let _popi = mk ~st ~dancer:58 ~username:"popi" ~pwd:"qlo" in
-  let _alexis = mk ~st ~dancer:98 ~username:"alexis" ~pwd:"bridgerton" in
-  let _pm = mk ~st ~dancer:66 ~username:"pm" ~pwd:"PMSpooky2026!" in
-  let _antoine = mk ~st ~dancer:214 ~username:"antoine" ~pwd:"deladanse" in
-  let _alix = mk ~st ~dancer:332 ~username:"alix" ~pwd:"jazz" in
-  let _corbet = mk ~st ~dancer:144 ~username:"corbet" ~pwd:"fumee" in
-  let _lisa = mk ~st ~dancer:348 ~username:"lisa" ~pwd:"nova" in
-  let _filam = mk ~st ~dancer:59 ~username:"filam" ~pwd:"mas" in
-  let _pbk = mk ~st ~dancer:49 ~username:"pbk" ~pwd:"papa" in
-  let _dom = mk ~st ~dancer:166 ~username:"dom" ~pwd:"wintercup" in
+  let _lea = mk ~st ~dancer:2 ~username:"lea" ~pwd:"" in
+  let _bivas = mk ~st ~dancer:47 ~username:"bivas" ~pwd:"" in
+  let _riri = mk ~st ~dancer:158 ~username:"riri" ~pwd:"" in
+  let _mathilde = mk ~st ~dancer:50 ~username:"mathilde" ~pwd:"" in
+  let _marianne = mk ~st ~dancer:160 ~username:"marianne" ~pwd:"" in
+  let _gaelle = mk ~st ~dancer:117 ~username:"gaelle" ~pwd:"" in
+  let _popi = mk ~st ~dancer:58 ~username:"popi" ~pwd:"" in
+  let _alexis = mk ~st ~dancer:98 ~username:"alexis" ~pwd:"" in
+  let _pm = mk ~st ~dancer:66 ~username:"pm" ~pwd:"" in
+  let _antoine = mk ~st ~dancer:214 ~username:"antoine" ~pwd:"" in
+  let _alix = mk ~st ~dancer:332 ~username:"alix" ~pwd:"" in
+  let _corbet = mk ~st ~dancer:144 ~username:"corbet" ~pwd:"" in
+  let _lisa = mk ~st ~dancer:348 ~username:"lisa" ~pwd:"" in
+  let _filam = mk ~st ~dancer:59 ~username:"filam" ~pwd:"" in
+  let _pbk = mk ~st ~dancer:49 ~username:"pbk" ~pwd:"" in
+  let _dom = mk ~st ~dancer:166 ~username:"dom" ~pwd:"" in
+  let _emilie = mk ~st ~dancer:196 ~username:"emilie" ~pwd:"" in
+  let _augustin = mk ~st ~dancer:434 ~username:"augustin" ~pwd:"" in
+  let _berton = mk ~st ~dancer:70 ~username:"berton" ~pwd:"" in
+  let _romain = mk ~st ~dancer:92 ~username:"romain" ~pwd:"" in
 
   (* Event & Comps *)
   let ev =
     Result.get_ok @@
-    Db.Event.create ~st ~name:"Spooky 4 Temps" ~short_name:"spooky"
-      ~start_date:(Lib.Date.mk ~day:16 ~month:10 ~year:2026)
-      ~end_date:(Lib.Date.mk ~day:18 ~month:10 ~year:2026)
+    Db.Event.create ~st ~name:"Funky Cup" ~short_name:"funky"
+      ~start_date:(Lib.Date.mk ~day:5 ~month:12 ~year:2026)
+      ~end_date:(Lib.Date.mk ~day:5 ~month:12 ~year:2026)
       ~public:false ~status:In_progress
   in
 
   let () = Db.Position.add ~st ~user:clerk (Clerk {ev}) in
 
-  let _novice =
+  (* SCR4T J&J *)
+  (*
+  let _jj_novice =
     create_jj ()
       ~st ~ev ~div:Novice ~head:_bivas
       ~judges_leaders:[_gaelle;_popi;_alexis;_antoine]
       ~judges_follows:[_lea;_mathilde;_marianne;_pm]
   in
-  let _inter =
+  let _jj_inter =
     create_jj ()
       ~st ~ev ~div:Intermediate ~head:_bivas
       ~judges_leaders:[_lea;_corbet;_alexis]
       ~judges_follows:[_mathilde;_alix;_popi]
   in
-  let _adv =
+  let _jj_adv =
     create_jj ()
       ~st ~ev ~div:Advanced ~head:_riri
       ~judges_leaders:[_filam;_pbk;_dom]
       ~judges_follows:[_lisa;_marianne;_gaelle]
+  in
+  *)
+
+  (* Strictly w/ division *)
+  let _strictly_novice =
+    create_strictly ()
+      ~name:""
+      ~st ~ev ~head:_emilie
+      ~judges:[_augustin; _dom; _lisa]
+  in
+  let _strictly_inter =
+    create_strictly ()
+      ~st ~ev ~head:_lea
+      ~judges:[_berton; _corbet; _romain]
+  in
+  let _strictly_inter =
+    create_strictly ()
+      ~st ~ev ~head:_marianne
+      ~judges:[_filam; _gaelle; _riri]
+  in
+
+
+  let _switch =
+    (* TODO *) ()
+  in
+
+  let _steal =
+    (* TODO *) ()
+  in
+
+  let _double_trouble =
+    (* TODO *) ()
   in
 
   (*
@@ -259,7 +338,7 @@ let () =
   let usage_msg = "todo..." in
   let args = [
     "--db", Arg.Set_string main_path, "main db path";
-    "--users", Arg.Set_string user_path, "user db path";
+    "--user-db", Arg.Set_string user_path, "user db path";
   ] in
   Arg.parse args anon_fun usage_msg;
   let st = Db.State.mk ~init:true ~user_path:!user_path ~main_path:!main_path in

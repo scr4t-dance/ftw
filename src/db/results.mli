@@ -19,6 +19,8 @@ val p_of_toml : Otoml.t -> Lib.Results.p
 val add : st:State.t -> Lib.Results.r -> unit
 (** Add a result row to the DB. *)
 
+val iter : st:State.t -> f:(Lib.Results.r -> unit) -> unit
+
 val find :
   st:State.t -> [
     | `Dancer of Lib.Dancer.t

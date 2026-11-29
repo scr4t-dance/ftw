@@ -30,6 +30,7 @@ let as_role ~role t =
   match (role : Role.t) with
   | Leader -> as_leader t
   | Follower -> as_follower t
+  | Switch -> assert false (* TODO: avoid this ? *)
 
 let print_compact fmt t =
   Format.fprintf fmt "%s %s" t.first_name t.last_name

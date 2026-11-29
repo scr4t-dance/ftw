@@ -17,6 +17,7 @@ let role r =
   match (r : Lib.Role.t) with
   | Leader -> "Leader"
   | Follower -> "Follower"
+  | Switch -> "Switch"
 
 let rank r =
   let i = Lib.Rank.rank r in
@@ -91,9 +92,12 @@ let kind k =
   match (k : Lib.Kind.t) with
   | Routine -> "Routine"
   | Strictly -> "Strictly"
+  | Switch_JJ -> "J&J - Switch"
   | Jack_and_Jill -> "J&J"
+  | Triple_threat -> "Triple Threat"
   | High_low { high = Leader; } -> "HiLo(Leader)"
   | High_low { high = Follower; } -> "HiLo(Follower)"
+  | High_low { high = Switch; } -> "HiLo(Switch)"
 
 let category c =
   match (c : Lib.Category.t) with

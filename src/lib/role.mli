@@ -5,8 +5,9 @@
 (* ************************************************************************* *)
 
 type t =
+  | Switch
   | Leader
-  | Follower
+  | Follower (**)
 (** Type for dancer roles of competitions. *)
 
 (* Usual functions *)

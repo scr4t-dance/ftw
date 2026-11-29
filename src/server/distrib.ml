@@ -33,6 +33,7 @@ let distrib_cell ~csrf_tag ~comp ~dancer ~role ~bib:bib_opt prev =
     match (role : Lib.Role.t) with
     | Leader -> Lib.Dancer.as_leader dancer
     | Follower -> Lib.Dancer.as_follower dancer
+    | Switch -> assert false (* TODO: fix this *)
   in
   let can_compete =
     match Lib.Competition.kind comp, Lib.Competition.category comp with
@@ -66,7 +67,7 @@ let distrib_cell ~csrf_tag ~comp ~dancer ~role ~bib:bib_opt prev =
         csrf_tag;
         input [type_ "hidden"; name "comp"; value "%d" (Lib.Competition.id comp)];
         input [type_ "hidden"; name "dancer"; value "%d" (Lib.Dancer.id dancer)];
-        input [type_ "hidden"; name "role"; value "%s" (match (role : Lib.Role.t) with Leader -> "Leader" | Follower -> "Follower")];
+        input [type_ "hidden"; name "role"; value "%s" (match (role : Lib.Role.t) with Leader -> "Leader" | Follower -> "Follower" | Switch -> assert false)];
         div [class_ "input-group mb-1 %s" (match prev with `Neutral -> "" | `Bad _ | `Good -> "has-validation")] [
           span [class_ "input-group-text"; id "%s" sid] [txt "#"];
           input [ type_ "text"; name "bib"; Aria.describedby "%s" sid;

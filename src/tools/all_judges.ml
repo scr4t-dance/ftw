@@ -44,6 +44,10 @@ let exec ~st () =
         let l =
           map events ~f:(fun _ev _comp _phase panel ->
               match (panel : Lib.Judge.panel) with
+              | Trouples { trouples; head; } ->
+                if o head then r "H"
+                else if t' trouples then r "T"
+                else ""
               | Couples { couples; head; } ->
                 if o head then r "H"
                 else if t' couples then r "C"
@@ -52,6 +56,10 @@ let exec ~st () =
                 if o head then r "H"
                 else if t' leaders then r "L"
                 else if t' followers then r "F"
+                else ""
+              | Switch { dancers; head; } ->
+                if o head then r "H"
+                else if t' dancers then r "S"
                 else ""
             )
         in
@@ -93,6 +101,7 @@ let exec ~st () =
       ()
     ) judges;
   ok ()
+
 
 let () =
   Sys.catch_break true;

@@ -1,6 +1,8 @@
 
 (* This file is free software, part of FTW. See file "LICENSE" for more information *)
 
+open! Syntax
+
 let src = Logs.Src.create "ftw.snapshot"
 
 (* Snapshots *)
@@ -22,6 +24,23 @@ let make ~origin_db_path ~target_db_path =
       ~main_path:target_db_path
       ~user_path:":memory:"
   in
+  let* _l =
+    let* l = Event.list ~st in
+    l
+    |> List.map (fun ev_id ->
+        let* ev = Event.get ~st ev_id in
+        Event.import ~st:st'
+          ~id:(Lib.Event.id ev)
+          ~name:(Lib.Event.name ev)
+          ~short_name:(Lib.Event.short_name ev)
+          ~start_date:(Lib.Event.start_date ev)
+          ~end_date:(Lib.Event.end_date ev)
+          ~public:(Lib.Event.public ev)
+          ~status:(Lib.Event.status ev)
+      )
+    |> Result.List.all
+  in
+
   Dancer.iter ~st ~f:(fun dancer ->
       Dancer.Private.import ~st:st' ()
         ~id:(Lib.Dancer.id dancer)
@@ -32,4 +51,11 @@ let make ~origin_db_path ~target_db_path =
         ~as_leader:(Lib.Dancer.as_leader dancer)
         ~as_follower:(Lib.Dancer.as_follower dancer)
     );
-  ()
+
+  (*
+  Results.iter ~st ~f:(fun result ->
+      Results.add ~st:st' result
+    );
+  *)
+
+  ok ()

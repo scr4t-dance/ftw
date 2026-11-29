@@ -6,5 +6,3 @@
 
 include Lib.Syntax
 
-let ( let@? ) frame f = with_ctx frame (Db.wrap f)
-

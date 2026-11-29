@@ -10,10 +10,11 @@ type t =
   | Strictly        (** Strictly:
                         inscription by couples, they stay together
                         throughout the competition. *)
-  
+  | Switch_JJ       (** Switch jack&jill *)
   | Jack_and_Jill   (** Regular jack&Jill:
                         individual inscription, random pairing regenerated
                         at each phase. *)
+  | Triple_threat   (** Competition with trouples *)
   | High_low of { high : Role.t; }
     (** Jack&Jill Open-style:
         individual inscription, random pairings in prelims,

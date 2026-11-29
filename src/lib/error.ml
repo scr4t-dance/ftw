@@ -6,6 +6,9 @@
 
 type descr = ..
 
+type descr +=
+  | Internal of (Format.formatter -> unit)
+
 type frame = {
   pos : string * int * int * int;
   msg : Format.formatter -> unit;

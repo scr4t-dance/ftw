@@ -1,24 +1,33 @@
 
 (* This file is free software, part of FTW. See file "LICENSE" for more information *)
 
+open Lib.Heat
 
 (* Serialization *)
 (* ************************************************************************* *)
 
-val one_to_toml : Lib.Heat.one -> Otoml.t
-val regular_to_toml : Lib.Heat.regular -> Otoml.t
+val switch_heat_to_toml : switch -> Otoml.t
+val switch_heats_to_toml : switch heats -> Otoml.t
+val regular_heat_to_toml : regular -> Otoml.t
+val regular_heats_to_toml : regular heats -> Otoml.t
+val trouple_heat_to_toml : trouple -> Otoml.t
+val trouple_heats_to_toml : trouple heats -> Otoml.t
 
-val one_of_toml : Otoml.t -> Lib.Heat.one
-val regular_of_toml : Otoml.t -> Lib.Heat.regular
+val switch_heat_of_toml : Otoml.t -> switch
+val switch_heats_of_toml : Otoml.t -> switch heats
+val regular_heat_of_toml : Otoml.t -> regular
+val regular_heats_of_toml : Otoml.t -> regular heats
+val trouple_heat_of_toml : Otoml.t -> trouple
+val trouple_heats_of_toml : Otoml.t -> trouple heats
 
 
 (* Heat helpers *)
 (* ************************************************************************* *)
 
-val all_single_judgement_targets : Lib.Heat.regular ->
+val all_single_judgement_targets : regular heats ->
   ([ `Single ], Lib.Id.t) Lib.Target.t Lib.Id.Map.t * Lib.Id.t list * Lib.Id.t list
 
-val all_couple_judgement_targets : Lib.Heat.regular ->
+val all_couple_judgement_targets : regular heats ->
   ([ `Couple ], Lib.Id.t) Lib.Target.t Lib.Id.Map.t
 
 
@@ -54,6 +63,6 @@ val add_couple :
 val delete_one : st:State.t -> Lib.Target.id -> unit
 val get_one : st:State.t -> Lib.Target.id -> Lib.Id.t Lib.Target.any
 
-val get : st:State.t -> phase:Lib.Phase.id -> Lib.Heat.t
+val get : st:State.t -> comp:Lib.Competition.t -> phase:Lib.Phase.t -> Lib.Heat.t
 
 

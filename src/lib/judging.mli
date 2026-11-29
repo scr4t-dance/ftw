@@ -5,10 +5,12 @@
 (* ************************************************************************* *)
 
 type t =
-  | Head of { targets : [`Singles | `Couples ] }
+  | Head of { targets : [ `Switchers | `Singles | `Couples | `Trouples ] }
+  | Switchers
   | Leaders
   | Followers
-  | Couples (**)
+  | Couples
+  | Trouples (**)
 (** The type of "judging", i.e. what/who does a Judge scores.
     * Head means both leaders and followers are judged. Additionally,
       the head judge's notes are used to break up ties.

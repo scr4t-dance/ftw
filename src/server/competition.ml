@@ -1,15 +1,13 @@
-(*
+
 (* This file is free software, part of FTW. See file "LICENSE" for more information *)
 
-open Syntax
-open! Dream_html
-open Dream_html.HTML
-
+open! Syntax
+open! Html
 
 (* Admin panel *)
 (* ************************************************************************* *)
 
-let comp_infos ~req ~st ?(judges=false) comp =
+let comp_infos comp =
   div [class_ "row py-3"] [
     h5 [] [txt "Infos"];
     div [class_ "row"] [
@@ -34,28 +32,9 @@ let comp_infos ~req ~st ?(judges=false) comp =
         a [path_attr href Paths.Page.comp_bibs (Lib.Competition.id comp)] [txt "bibs"];
       ];
     ];
-    if judges then
-      div [class_ "row border-top border-2 my-2 py-2"] (
-        [ h5 [] [txt "Prelims"] ] @ (
-        match Db.Competition.round ~st comp Prelims with
-        | None -> []
-        | Some prelims -> Phase.judge_infos ~req ~st ~phase:prelims
-        )
-      )
-    else null [];
-    if judges then
-      div [class_ "row border-top border-2 my-2 py-2"] (
-        [ h5 [] [txt "Finals"] ] @ (
-        match Db.Competition.round ~st comp Finals with
-        | None -> []
-        | Some prelims -> Phase.judge_infos ~req ~st ~phase:prelims
-        )
-      )
-    else null [];
   ]
 
-let count_bibs ~st ~comp =
-  let bibs = Db.Bib.get_all ~st ~competition:(Lib.Competition.id comp) in
+let count_bibs bibs =
   let n_leaders, n_followers =
     List.fold_left (fun (n_l, n_f) (_bib, target) ->
       match (target : _ Lib.Target.any) with
@@ -67,67 +46,6 @@ let count_bibs ~st ~comp =
   in
   n_leaders, n_followers
 
-let htmx_distrib req comp_id =
-  let$ st = State.get req in
-  let comp = Db.Competition.get ~st comp_id in
-  let ev = Db.Event.get ~st (Lib.Competition.event comp) in
-  let$ () = Htmx.ret' ~req ~st ~perms:[Edit_comp {ev;comp}] in
-  match Lib.Competition.status comp with
-  | Registration ->
-    let comp = Lib.Competition.Private.with_status Distribution comp in
-    Db.Competition.update ~st comp;
-    `Refresh
-  | _ -> assert false
-
-let htmx_start req comp_id =
-  let$ st = State.get req in
-  let comp = Db.Competition.get ~st comp_id in
-  let ev = Db.Event.get ~st (Lib.Competition.event comp) in
-  let$ () = Htmx.ret' ~req ~st ~perms:[Edit_comp {ev;comp}] in
-  match Lib.Competition.status comp with
-  | Distribution ->
-    let comp = Lib.Competition.Private.with_status Progress comp in
-    let bibs = Db.Bib.get_all ~st ~competition:(Lib.Competition.id comp) in
-    let targets = List.map snd bibs in
-    (* TODO: handle strictlys *)
-    let n_leaders, n_follows =
-      List.fold_left (fun (n_l, n_f) target ->
-        match (target : _ Lib.Target.any) with
-        | Any Single { role = Leader; _ } -> (n_l + 1, n_f)
-        | Any Single { role = Follower; _ } -> (n_l, n_f + 1)
-        | Any Couple _ -> (n_l + 1, n_f + 1)
-        | _ -> n_l, n_f) (0,0) targets
-    in
-    let comp = Lib.Competition.Private.with_n ~leaders:n_leaders ~followers:n_follows comp in
-    let n = Lib.Competition.round_count comp Prelims in
-    let round : Lib.Round.t =
-      if n <> 0 then Prelims
-      else begin
-        (match Db.Competition.round ~st comp Prelims with
-        | Some phase ->
-          Db.Judge.clear ~st ~phase:(Lib.Phase.id phase);
-          Db.Phase.delete ~st (Lib.Phase.id phase)
-        | None -> ());
-        (match Db.Competition.round ~st comp Semifinals with
-        | Some phase ->
-          Db.Judge.clear ~st ~phase:(Lib.Phase.id phase);
-          Db.Phase.delete ~st (Lib.Phase.id phase)
-        | None -> ());
-        Finals
-      end
-    in
-    begin match Db.Competition.round ~st comp round with
-      | Some phase ->
-        assert (Lib.Phase.status phase = Lib.Phase.Inactive);
-        let phase = Lib.Phase.Private.with_status Setup phase in
-        let _ = Db.Heat.init ~st ~phase targets in
-        Db.Competition.update ~st comp;
-        Db.Phase.update ~st phase;
-        `Refresh
-      | None -> assert false
-    end
-  | _ -> assert false
-
 let phase_item_status phase =
   match Lib.Phase.status phase with
   | Inactive -> "list-group-item-dark"
@@ -136,24 +54,24 @@ let phase_item_status phase =
   | Scoring -> "list-group-item-danger"
   | Finished -> "list-group-item-success"
 
-let admin_panel_setup ~req ~st ~ev:_ ~comp =
+let admin_panel_setup ~comp =
   [
-    comp_infos ~judges:true ~req ~st comp;
+    comp_infos comp;
   ]
 
-let admin_panel_registration ~req ~st ~ev:_ ~comp =
+let admin_panel_registration ~comp =
   [
-    comp_infos ~judges:true ~req ~st comp;
+    comp_infos comp;
     button
       [ class_ "btn btn-success"; path_attr Hx.get Paths.Htmx.comp_distrib (Lib.Competition.id comp);
         Hx.confirm "Ready ?" ]
       [ txt "Start Bib Distribution !" ];
   ]
 
-let admin_panel_distrib ~req ~st ~ev:_ ~comp =
-  let n_leaders, n_followers = count_bibs ~st ~comp in
+let admin_panel_distrib ~comp ~bibs =
+  let n_leaders, n_followers = count_bibs bibs in
   [
-    comp_infos ~judges:true ~req ~st comp;
+    comp_infos comp;
     div [class_ "row border-top border-2 my-2 py-2"] [
       h5 [] [txt "Bib Count"];
       div [class_ "col"] [
@@ -171,10 +89,9 @@ let admin_panel_distrib ~req ~st ~ev:_ ~comp =
     ];
   ]
 
-let admin_panel_progress ~req ~st ~ev:_ ~comp =
-  let phases = Db.Competition.phases ~st comp in
+let admin_panel_progress ~comp ~phases =
   [
-    comp_infos ~req ~st comp;
+    comp_infos comp;
     ul [class_ "list-group"] (
       List.map (fun phase ->
         li [class_ "list-group-item %s" (phase_item_status phase)] [
@@ -186,46 +103,147 @@ let admin_panel_progress ~req ~st ~ev:_ ~comp =
     )
   ]
 
-let admin_panel ~req ~st ~ev ~comp =
-  if User.check_perms ~req ~st [Edit_comp {ev;comp}] then
-   div [class_ "row border border-2 rounded mx-3 my-3 p-2 d-print-none"] (
-      h4 [] [txt "Admin panel"] ::
-      (match Lib.Competition.status comp with
-      | Setup -> admin_panel_setup ~req ~st ~ev ~comp;
-      | Registration -> admin_panel_registration ~req ~st ~ev ~comp
-      | Distribution -> admin_panel_distrib ~req ~st ~ev ~comp
-      | Progress -> admin_panel_progress ~req ~st ~ev ~comp
-      | Finished -> admin_panel_progress ~req ~st ~ev ~comp)
-   )
-  else
-    null []
+let admin_panel status =
+  div [class_ "row border border-2 rounded mx-3 my-3 p-2 d-print-none"] (
+    h4 [] [txt "Admin panel"] ::
+    begin match status with
+     | `Setup comp -> admin_panel_setup ~comp;
+     | `Registration comp -> admin_panel_registration ~comp
+     | `Distribution (comp, bibs) -> admin_panel_distrib ~comp ~bibs
+     | `Progress (comp, phases) -> admin_panel_progress ~comp ~phases
+     | `Finished (comp, phases) -> admin_panel_progress ~comp ~phases
+    end
+  )
 
 
-(* Main page *)
+(* Endpoints *)
 (* ************************************************************************* *)
 
-let page req comp_id =
-  let$ st = State.get req in
-  let comp = Db.Competition.get ~st comp_id in
-  let ev = Db.Event.get ~st (Lib.Competition.event comp) in
-  let$ () =
-    Page.mk' ~req ~st
-      ~root:(Event [Event {ev}; Comp {comp}])
-      ~title:"Competition" ~perms:[View_comp {ev;comp}]
-  in
-  [
-    admin_panel ~req ~st ~ev ~comp;
-    div [class_ "row"] [
-      div
-        [ path_attr Hx.get Paths.Htmx.comp_view (Lib.Competition.id comp);
-          Hx.swap "innerHTML"; Hx.trigger "intersect";]
+let admin_comp_distrib : Endpoint.t =
+  Endpoint.htmx_get ()
+    ~path:Paths.Htmx.comp_distrib
+    ~render:(fun () -> [])
+    ~query:(fun ~render ?user _req st comp_id ->
+        render @@
+        let* comp = Api.Competition.get ~st ?user comp_id in
+        let* ev = Api.Event.get ~st ?user (Lib.Competition.event comp) in
+        let* comp =
+          match Lib.Competition.status comp with
+          | Registration -> ok @@ Lib.Competition.with_status Distribution comp
+          | _ -> err @@ Lib.Error.Internal (msg "")
+        in
+        let* () = Api.Competition.update ~st ?user ~ev comp in
+        ok @@ `Refresh (Lwt.return ())
+      )
+
+let admin_comp_start : Endpoint.t =
+  Endpoint.htmx_get ()
+    ~path:Paths.Htmx.comp_start
+    ~render:(fun () -> [])
+    ~query:(fun ~render ?user _req st comp_id ->
+        render @@
+        let* comp = Api.Competition.get ~st ?user comp_id in
+        let* ev = Api.Event.get ~st ?user (Lib.Competition.event comp) in
+        let* comp, targets =
+          match Lib.Competition.status comp with
+          | Distribution ->
+            let comp = Lib.Competition.with_status Progress comp in
+            let* bibs = Api.Bib.get_all ~st ?user comp in
+            let targets = List.map snd bibs in
+            let n_leaders, n_follows =
+              List.fold_left (fun (n_l, n_f) target ->
+                  match (target : _ Lib.Target.any) with
+                  | Any Single { role = Leader; _ } -> (n_l + 1, n_f)
+                  | Any Single { role = Follower; _ } -> (n_l, n_f + 1)
+                  | Any Couple _ -> (n_l + 1, n_f + 1)
+                  | _ -> n_l, n_f) (0,0) targets
+            in
+            let comp = Lib.Competition.with_n ~leaders:n_leaders ~followers:n_follows comp in
+            let* () = Api.Competition.update ~st ?user ~ev comp in
+            ok (comp, targets)
+          | _ -> err @@ Lib.Error.Internal (msg "")
+        in
+        let* round : Lib.Round.t =
+          (* TODO: do this more cleanly *)
+          let n = Lib.Competition.round_count comp Prelims in
+          if n <> 0 then ok Lib.Round.Prelims
+          else begin
+            let* prelims_opt = Api.Competition.round ~st ?user ~ev ~comp Lib.Round.Prelims in
+            let* () =
+              Option.fold prelims_opt
+                ~none:(ok ()) ~some:(Api.Phase.clear_and_delete ~st ~ev ~comp ?user)
+            in
+            let* octofinals_opt = Api.Competition.round ~st ?user ~ev ~comp Lib.Round.Octofinals in
+            let* () =
+              Option.fold octofinals_opt
+                ~none:(ok ()) ~some:(Api.Phase.clear_and_delete ~st ~ev ~comp ?user)
+            in
+            let* quarterfinals_opt = Api.Competition.round ~st ?user ~ev ~comp Lib.Round.Quarterfinals in
+            let* () =
+              Option.fold quarterfinals_opt
+                ~none:(ok ()) ~some:(Api.Phase.clear_and_delete ~st ~ev ~comp ?user)
+            in
+            let* semifinals_opt = Api.Competition.round ~st ?user ~ev ~comp Lib.Round.Semifinals in
+            let* () =
+              Option.fold semifinals_opt
+                ~none:(ok ()) ~some:(Api.Phase.clear_and_delete ~st ~ev ~comp ?user)
+            in
+            ok Lib.Round.Finals
+          end
+        in
+        let* phase_opt = Api.Competition.round ~st ?user ~ev ~comp round in
+        let* () =
+          match phase_opt with
+          | Some phase ->
+            assert (Lib.Phase.status phase = Lib.Phase.Inactive);
+            let phase = Lib.Phase.with_status Setup phase in
+            let* () = Api.Heat.init ~st ?user ~ev ~comp ~phase targets in
+            let* () = Api.Phase.update ~st ?user phase in
+            ok ()
+          | None ->
+            err @@ (Lib.Error.Internal (msg ""))
+        in
+        ok @@ `Refresh (Lwt.return ())
+      )
+
+let page : Endpoint.t =
+  Endpoint.get ()
+    ~path:Paths.Page.comp ~root:(Event [])
+    ~render:(fun (comp_id, status) ->
         [
-          div [class_ "spinnner spinner-border"; role `status] [
-            span [class_ "visually-hidden"] [txt "Loading..."]
+          admin_panel status;
+          div [class_ "row"] [
+            div
+              [ path_attr Hx.get Paths.Htmx.comp_view comp_id;
+                Hx.swap "innerHTML"; Hx.trigger "intersect";]
+              [
+                div [class_ "spinnner spinner-border"; role `status] [
+                  span [class_ "visually-hidden"] [txt "Loading..."]
+                ]
+              ]
           ]
         ]
-    ]
-  ]
+      )
+    ~query:(fun ~render ?user _req st comp_id ->
+        render @@
+        let* comp = Api.Competition.get ~st ?user comp_id in
+        let* ev = Api.Event.get ~st ?user (Lib.Competition.event comp) in
+        let* status =
+          match Lib.Competition.status comp with
+          | Setup -> ok @@ `Setup comp
+          | Registration -> ok @@ `Registration comp
+          | Distribution ->
+            let* bibs = Api.Bib.get_all ~st ?user ~ev comp in
+            ok @@ `Distribution (comp, bibs)
+          | Progress ->
+            let* phases = Api.Competition.phases ~st ?user ~ev comp in
+            ok @@ `Progress (comp, phases)
+          | Finished ->
+            let* phases = Api.Competition.phases ~st ?user ~ev comp in
+            ok @@ `Finished (comp, phases)
+        in
+        ok @@ Endpoint.Page { title = "Event"; body = (comp_id, status) }
+      )
 
 
 (* Main htmx view *)
@@ -265,13 +283,12 @@ let bibs_singles bibs =
       ) bibs);
   ]
 
-let bibs_view ~st ~comp =
-  let bibs = Db.Bib.get_all ~st ~competition:(Lib.Competition.id comp) in
+let bibs_view ~bibs =
   let bibs = List.sort (fun (b, _) (b', _) -> Lib.Id.compare b' b) bibs in
   let leaders, follows, couples =
     List.fold_left (fun (l, f, c) (bib, target) ->
-      let target = Lib.Target.map_any ~f:(Db.Dancer.get ~st) target in
-      match target with
+      (* let target = Lib.Target.map_any ~f:(Db.Dancer.get ~st) target in *)
+        match (target : _ Lib.Target.any) with
       | Any (Single { role = Leader; _ } as target) -> (bib, target) :: l, f, c
       | Any (Single { role = Follower; _ } as target) -> l, (bib, target) :: f, c
       | Any Couple _ -> l, f, (bib, target) :: c
@@ -294,7 +311,7 @@ let bibs_view ~st ~comp =
         ];
       ]
     );
-    (match couples with 
+    (match couples with
     | [] -> null []
     | _ ->
       div [class_ "row"] [
@@ -306,11 +323,9 @@ let bibs_view ~st ~comp =
     );
   ]
 
-let target_row ~st ?rank ~target () =
+let target_row ?rank ~target () =
   match (target : _ Lib.Target.any) with
   | Any Couple { leader; follower; } ->
-    let leader = Db.Dancer.get ~st leader in
-    let follower = Db.Dancer.get ~st follower in
     tr [] [
       td [] (match rank with
             | Some r -> [txt "%d" (Lib.Rank.rank r)]
@@ -318,22 +333,23 @@ let target_row ~st ?rank ~target () =
       td [] [txt "%s %s" (Lib.Dancer.first_name leader) (Lib.Dancer.last_name leader)];
       td [] [txt "%s %s" (Lib.Dancer.first_name follower) (Lib.Dancer.last_name follower)];
     ]
-  | Any Single { target; role; } ->
-    let dancer = Db.Dancer.get ~st target in
+  | Any Single { target = dancer; role; } ->
     tr [] [
       td [] (match rank with
             | Some r -> [txt "%d" (Lib.Rank.rank r)]
             | None -> []);
       td [] (match role with
             | Leader -> [txt "%s %s" (Lib.Dancer.first_name dancer) (Lib.Dancer.last_name dancer)]
-            | Follower -> []);
+            | Follower -> []
+            | Switch -> []);
       td [] (match role with
             | Follower -> [txt "%s %s" (Lib.Dancer.first_name dancer) (Lib.Dancer.last_name dancer)]
-            | Leader -> []);
+            | Leader -> []
+            | Switch -> []);
     ]
-  | _ -> assert false
+  | _ -> assert false (* TODO: print trouples *)
 
-let table_of_ranking ~st (ranking : Lib.Results.ranking) =
+let table_of_ranking (finals_ranking : Lib.Dancer.t Lib.Target.any Lib.Ranking.One.t) =
   table [class_ "table table-striped"] [
     thead [] [
       tr [][
@@ -347,57 +363,64 @@ let table_of_ranking ~st (ranking : Lib.Results.ranking) =
       match (ranked : _ Lib.Ranking.One.ranked) with
       | None -> [| |]
       | Ranked { rank; target; } ->
-        [| target_row ~st ~rank ~target () |]
+        [| target_row ~rank ~target () |]
       | Tie { rank; tie; } ->
         Array.mapi (fun i target ->
           let rank = if i = 0 then Some rank else None in
-          target_row ?rank ~st ~target ()
+          target_row ?rank ~target ()
         ) tie
-      ) ranking.final_ranks.ranks)
+      ) finals_ranking.ranks)
   ]
 
-let htmx_view req comp_id =
-  let$ st = State.get req in
-  let comp = Db.Competition.get ~st comp_id in
-  let ev = Db.Event.get ~st (Lib.Competition.event comp) in
-  match Lib.Competition.status comp with
-  | Setup ->
-    let$ () = Htmx.ret' ~req ~st ~perms:[View_comp {ev;comp;}] in
-    `Body [txt "Setup in progress..."]
-  | Registration ->
-    let$ () = Htmx.ret' ~req ~st ~perms:[View_comp {ev;comp;}] in
-    `Body [txt "Registration in progress..."]
-  | Distribution ->
-    let$ () = Htmx.ret' ~req ~st ~perms:[View_comp {ev;comp;}] in
-    `Body [bibs_view ~st ~comp]
-  | Progress ->
-    let$ () = Htmx.ret' ~req ~st ~perms:[View_comp {ev;comp;}] in
-    let phases = Db.Competition.phases ~st comp in
-    let phase_opt =
-      List.find_opt (fun phase ->
-        Lib.Phase.status phase <> Lib.Phase.Finished
-      ) phases
-    in
-    begin match phase_opt with
-    | Some phase ->
-      `Body [
-        div
-          [ path_attr Hx.get Paths.Htmx.phase_view (Lib.Phase.id phase);
-            Hx.swap "innerHTML"; Hx.trigger "revealed once";]
-          [
-            div [class_ "spinnner spinner-border"; role `status] [
-              span [class_ "visually-hidden"] [txt "Loading..."]
-            ]
+let htmx_view : Endpoint.t =
+  Endpoint.htmx_get ()
+    ~path:Paths.Htmx.comp_view 
+    ~render:(fun status ->
+        match status with
+        | `Setup -> [txt "Setup in progress..."]
+        | `Registration -> [txt "Registration in progress..."]
+        | `Distribution bibs -> [bibs_view ~bibs]
+        | `Progress phase ->
+          [div
+             [ path_attr Hx.get Paths.Htmx.phase_view (Lib.Phase.id phase);
+               Hx.swap "innerHTML"; Hx.trigger "revealed once";]
+             [
+               div [class_ "spinnner spinner-border"; role `status] [
+                 span [class_ "visually-hidden"] [txt "Loading..."]
+               ]
+             ]
           ]
-        ]
-    | None ->
-      (* TODO: print the presumptive results and promotions *)
-      `Body [txt "Competition almost finished..."]
-    end
-  | Finished ->
-    let$ () = Htmx.ret' ~req ~st ~perms:[View_comp {ev;comp;}] in
-    let results = Db.Results.find ~st (`Competition comp) in
-    let ranking = Lib.Results.ranking ~comp results in
-    let finals_table = table_of_ranking ~st ranking in
-    `Body [finals_table]
-*)
+        | `Finished () ->
+          [txt "TODO: ranking table"]
+      )
+    ~query:(fun ~render ?user _req st comp_id ->
+        render @@
+        let* comp = Api.Competition.get ~st ?user comp_id in
+        match Lib.Competition.status comp with
+        | Setup -> ok @@ `Body `Setup
+        | Registration -> ok @@ `Body `Registration
+        | Distribution ->
+          let* bibs = Api.Bib.get_all ~st ?user comp in
+          let* bibs =
+            bibs
+            |> List.map (fun (bib, target) ->
+                let* target = Lib.Target.map_any' ~f:(Api.Dancer.get ~st ?user) target in
+                ok @@ (bib, target))
+            |> Result.List.all
+          in
+          ok @@ `Body (`Distribution bibs)
+        | Progress ->
+          let* phases = Api.Competition.phases ~st ?user comp in
+          let rec find_phase = function
+            | [] -> err @@ Lib.Error.Internal (msg "")
+            | [last] -> ok last
+            | phase :: r ->
+              if Lib.Phase.status phase <> Lib.Phase.Finished
+              then ok phase
+              else find_phase r
+          in
+          let* phase = find_phase phases in
+          ok @@ `Body (`Progress phase)
+        | Finished ->
+          ok @@ `Body (`Finished ())
+      )

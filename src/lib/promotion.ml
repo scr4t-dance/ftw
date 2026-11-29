@@ -238,6 +238,7 @@ let compute ~get_dancer ~event ~comp ~current_points ~result =
         match (role : Role.t) with
         | Leader -> Dancer.as_leader dancer
         | Follower -> Dancer.as_follower dancer
+        | Switch -> assert false (* TODO: see role.ml *)
       in
       let result : Results.o = {
         dancer = Dancer.id dancer; role; points = p.Results.points; result = result.result;

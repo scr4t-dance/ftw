@@ -200,8 +200,8 @@ class virtual importer (st : Db.State.t) = object(self)
     | Any Couples { couples; } ->
       Logs.debug ~src (fun k->k "Rankings:@\n%a" pp couples)
 
-  method compute_ranking ~phase =
-    Phase.Ranking.compute ~st ~phase
+  method compute_ranking ~comp ~phase =
+    Phase.Ranking.compute ~st ~comp ~phase
 
 
   (* === Phases === *)
@@ -259,6 +259,7 @@ class virtual importer (st : Db.State.t) = object(self)
           match (o.role : Lib.Role.t) with
             | Leader -> Lib.Dancer.as_leader dancer
             | Follower -> Lib.Dancer.as_follower dancer
+            | Switch -> assert false (* TODO: fixme *)
           in
           let effective_divs =
             match divs with
@@ -286,7 +287,7 @@ class virtual importer (st : Db.State.t) = object(self)
       match Result.get_ok @@ Db.Competition.round ~st comp Finals with
       | None -> None
       | Some phase ->
-        let ranking = Phase.Ranking.compute ~st ~phase in
+        let ranking = Phase.Ranking.compute ~st ~comp ~phase in
         match ranking with
         | Any Singles _ -> failwith "singles ranking for a finals is not allowed"
         | Any Couples { couples; } ->
@@ -623,7 +624,10 @@ class ftw_1 st = object(self)
     List.iter (add_heat_and_artefact ~role:Follower) follow_artefacts;
     ()
 
-  (* === Finals artefacts === *)
+  method import_one_singles_artefacts ~event:_ ~phase:_ _t =
+    assert false (* TODO *)
+
+  (* === Couples artefacts === *)
 
   method import_couples_artefacts ~format ~event ~phase t =
     let judge_artefact_descr = Lib.Phase.judge_artefact_descr phase in
@@ -667,21 +671,45 @@ class ftw_1 st = object(self)
     in
     List.iter add_heat_and_artefact artefacts
 
+  (* === Trouples artefacts === *)
+
+  method import_trouples_artefacts ~format ~event:_ ~phase:_ _t =
+    match format with
+    | `Prelims | `Finals -> (* TODO *) assert false
+
+  (* === Artefacts === *)
+
   method import_artefacts ~event ~phase t =
     let comp = Result.get_ok @@ Db.Competition.get ~st (Lib.Phase.competition phase) in
     match Lib.Competition.kind comp, Lib.Phase.round phase with
+    (* J&J *)
     | Jack_and_Jill, (Prelims | Octofinals | Quarterfinals | Semifinals) ->
       self#import_singles_artefacts ~event ~phase t;
-      self#log_ranking (self#compute_ranking ~phase)
+      self#log_ranking (self#compute_ranking ~comp ~phase)
     | Jack_and_Jill, Finals ->
       self#import_couples_artefacts ~format:`Finals ~event ~phase t;
-      self#log_ranking (self#compute_ranking ~phase)
+      self#log_ranking (self#compute_ranking ~comp ~phase)
+    (* J&J - Switch *)
+    | Switch_JJ, (Prelims | Octofinals | Quarterfinals | Semifinals) ->
+      self#import_one_singles_artefacts ~event ~phase t;
+      self#log_ranking (self#compute_ranking ~comp ~phase)
+    | Switch_JJ, Finals ->
+      self#import_couples_artefacts ~format:`Finals ~event ~phase t;
+      self#log_ranking (self#compute_ranking ~comp ~phase)
+    (* High-lows and strictlys *)
     | (High_low _ | Routine | Strictly), (Prelims | Octofinals | Quarterfinals | Semifinals) ->
       self#import_couples_artefacts ~format:`Prelims ~event ~phase t;
-      self#log_ranking (self#compute_ranking ~phase)
+      self#log_ranking (self#compute_ranking ~comp ~phase)
     | (High_low _ | Routine | Strictly), Finals ->
       self#import_couples_artefacts ~format:`Finals ~event ~phase t;
-      self#log_ranking (self#compute_ranking ~phase)
+      self#log_ranking (self#compute_ranking ~comp ~phase)
+    (* Triple Threats *)
+    | Triple_threat, (Prelims | Octofinals | Quarterfinals | Semifinals) ->
+      self#import_trouples_artefacts ~format:`Prelims ~event ~phase t;
+      self#log_ranking (self#compute_ranking ~comp ~phase)
+    | Triple_threat, Finals ->
+      self#import_trouples_artefacts ~format:`Finals ~event ~phase t;
+      self#log_ranking (self#compute_ranking ~comp ~phase)
 
 
   (* === competition results === *)
@@ -867,7 +895,7 @@ class ftw_2 st ~stable = object(_self)
     let comp = Result.get_ok @@ Db.Competition.get ~st (Lib.Phase.competition phase) in
     match Lib.Competition.kind comp, Lib.Phase.round phase with
     | Jack_and_Jill, (Prelims | Octofinals | Quarterfinals | Semifinals) ->
-      let heats = Otoml.find_exn t Db.Heat.regular_of_toml ["heats"] in
+      let heats = Otoml.find_exn t Db.Heat.regular_heats_of_toml ["heats"] in
       let aux ~heat ~role single =
         let new_id =
           Db.Heat.add_single
@@ -876,7 +904,7 @@ class ftw_2 st ~stable = object(_self)
         in
         heat_target_map <- Lib.Id.Map.add (Lib.Target.With_id.id single) new_id heat_target_map
       in
-      let aux heat (one: Lib.Heat.one) =
+      let aux heat (one: Lib.Heat.regular) =
         List.iter (aux ~heat ~role:Leader) one.leaders;
         List.iter (aux ~heat ~role:Follower) one.followers
       in
@@ -884,8 +912,8 @@ class ftw_2 st ~stable = object(_self)
       Array.iteri aux heats.heats
     | Jack_and_Jill, Finals
     | (Routine | Strictly | High_low _), _ ->
-      let heats = Otoml.find_exn t Db.Heat.regular_of_toml ["heats"] in
-      let aux heat (couples_heat : Lib.Heat.one) =
+      let heats = Otoml.find_exn t Db.Heat.regular_heats_of_toml ["heats"] in
+      let aux heat (couples_heat : Lib.Heat.regular) =
         List.iter (fun couple ->
             let new_id =
               Db.Heat.add_couple
@@ -898,6 +926,7 @@ class ftw_2 st ~stable = object(_self)
       in
       aux 0 heats.unallocated;
       Array.iteri aux heats.heats
+    | _ -> (* TODO *) assert false
 
   method import_artefacts ~event:_ ~phase t =
     let aux descr field =

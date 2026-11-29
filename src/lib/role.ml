@@ -4,7 +4,10 @@
 (* Type definitions *)
 (* ************************************************************************* *)
 
+(* TODO: split this into a regular role for leaders/followers,
+   and an "extended" role for switchs, troupels, etc... *)
 type t =
+  | Switch
   | Leader
   | Follower
 [@@deriving compare, equal]
@@ -13,10 +16,12 @@ type t =
 (* ************************************************************************* *)
 
 let print fmt = function
+  | Switch -> Format.fprintf fmt "Switch"
   | Leader -> Format.fprintf fmt "Leader"
   | Follower -> Format.fprintf fmt "Follower"
 
 let print_compact fmt = function
+  | Switch -> Format.fprintf fmt "S"
   | Leader -> Format.fprintf fmt "L"
   | Follower -> Format.fprintf fmt "F"
 

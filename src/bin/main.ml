@@ -83,6 +83,7 @@ let snapshot (options: Options.snapshot) =
   Ftw_db.Snapshot.make
     ~origin_db_path:options.origin_db_path
     ~target_db_path:options.target_db_path
+  |> Result.get_ok
 
 
 (* Main entrypoint *)

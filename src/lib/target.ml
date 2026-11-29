@@ -1,6 +1,8 @@
 
 (* This file is free software, part of FTW. See file "LICENSE" for more information *)
 
+open! Syntax
+
 (* Type definitions *)
 (* ************************************************************************* *)
 
@@ -58,7 +60,7 @@ end
 
 let single ~target ~role = Single { target; role; }
 let couple ~leader ~follower = Couple { leader; follower; }
-let trouple (target1, target2, target3) = Trouple { target1; target2; target3; }
+let trouple ~target1 ~target2 ~target3 = Trouple { target1; target2; target3; }
 
 let to_list = function
   | Any Single { target; role; } -> [target, role]
@@ -96,7 +98,26 @@ let map (type kind a b) ~f:(f: (a -> b)) (t : (kind, a) t) : (kind, b) t =
   | Trouple { target1; target2; target3; } ->
     Trouple { target1 = f target1; target2 = f target2; target3 = f target3; }
 
+let map' (type kind a b) ~f:(f: (a -> b res)) (t : (kind, a) t) : (kind, b) t res =
+  match t with
+  | Single { target; role; } ->
+    let* target = f target in
+    ok @@ Single { target; role; }
+  | Couple { leader; follower; } ->
+    let* leader = f leader in
+    let* follower = f follower in
+    ok @@ Couple { leader; follower; }
+  | Trouple { target1; target2; target3; } ->
+    let* target1 = f target1 in
+    let* target2 = f target2 in
+    let* target3 = f target3 in
+    ok @@ Trouple { target1; target2; target3; }
+
 let map_any ~f (Any target) = Any (map ~f target)
+
+let map_any' ~f (Any target) =
+  let* target = map' ~f target in
+  ok @@ Any target
 
 
 (* Targets with ids *)

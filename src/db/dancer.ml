@@ -123,6 +123,8 @@ let update_divisions ~st ~dancer ~role ~divs =
     State.insert ~st ~db ~ty:Db.Ty.[int; int]
       {| UPDATE dancers SET as_follower = ? WHERE id = ? |}
       (Divisions.to_int divs) dancer
+  | Switch ->
+    assert false (* TODO: fixme *)
 
 (* Private functions *)
 (* ************************************************************************* *)

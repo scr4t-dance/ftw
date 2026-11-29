@@ -8,19 +8,32 @@ type passage_kind =
   | Only
   | Multiple of { nth : int; }
 
-(* Jack&Jill heats *)
+(* Jack&Jill, Strictly, All-In heats *)
 
-type one = {
+type switch = {
+  dancers : ([`Single], Dancer.id) Target.With_id.t list;
+  couples : ([`Couple], Dancer.id) Target.With_id.t list;
+  passages : passage_kind Id.Map.t;
+}
+
+type regular = {
   leaders : ([`Single], Dancer.id) Target.With_id.t list;
   followers : ([`Single], Dancer.id) Target.With_id.t list;
   couples : ([`Couple], Dancer.id) Target.With_id.t list;
   passages : passage_kind Id.Map.t;
 }
 
-type regular = {
-  unallocated : one;
-  heats : one array;
+type trouple = {
+  trouples : ([`Trouple], Dancer.id) Target.With_id.t list;
+}
+
+type 'a heats = {
+  unallocated : 'a;
+  heats : 'a array;
 }
 
 type t =
-  | Regular of regular
+  | Switch of switch heats
+  | Regular of regular heats
+  | Trouples of trouple heats
+

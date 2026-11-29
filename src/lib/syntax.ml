@@ -52,6 +52,37 @@ let with_ctx frame f =
   | Error err -> Error (Error.push frame err)
 
 
+(* Exception handling *)
+(* ************************************************************************* *)
+
+let exn_handlers = ref []
+
+let register_exn_handler f = exn_handlers := f :: !exn_handlers
+
+let exn_to_err exn =
+  let rec loop = function
+    | [] -> raise exn
+    | f :: r ->
+      begin match f exn with
+        | Some error -> Error error
+        | None -> loop r
+      end
+  in
+  loop !exn_handlers
+
+let wrap f () = try f () with exn -> exn_to_err exn
+
+(* Jumps with an exception *)
+(* ************************************************************************* *)
+
+exception Jump of Error.t
+
+let () =
+  register_exn_handler @@ function
+  | Jump error -> Some error
+  | _ -> None
+
+
 (* Monadic and infix/prefix operators *)
 (* ************************************************************************* *)
 
@@ -64,4 +95,8 @@ let ( and+ ) = Result.product
 (* for errors *)
 let ( %> ) = Error.frame
 let ( let@ ) = with_ctx
+
+(* wrapping errors *)
+let ( let$ ) () f = wrap f ()
+let ( let@? ) frame f = with_ctx frame (wrap f)
 

@@ -116,6 +116,10 @@ let conv =
         | 0, _, 0 ->
           let target : p = { dancer = d2; points = p2; } in
           Lib.Target.(Any (Single { target; role = Follower; }))
+        | 0, 0, _ ->
+          let target : p = { dancer = d3; points = p3; } in
+          assert (p3 = 0); (* TODO: proper error *)
+          Lib.Target.(Any (Single { target; role = Switch; }))
         | _, _, 0 ->
           let leader : p = { dancer = d1; points = p1; } in
           let follower : p = { dancer = d2; points = p2; } in
@@ -143,6 +147,8 @@ let add ~st { competition; target; result; }  =
       dancer, points, 0, 0, 0, 0
     | Any Single { target = { dancer; points; }; role = Follower; } ->
       0, 0, dancer, points, 0, 0
+    | Any Single { target = { dancer; points; }; role = Switch; } ->
+      0, 0, 0, 0, dancer, points
     | Any Couple { leader = { dancer = d1; points = p1}; follower = { dancer = d2; points = p2 } } ->
       d1, p1, d2, p2, 0, 0
     | Any Trouple { target1 = { dancer = d1; points = p1; };
@@ -161,6 +167,10 @@ let add ~st { competition; target; result; }  =
     (aux_to_int result.semifinals)
     (aux_to_int result.finals)
     d1 p1 d2 p2 d3 p3
+
+let iter ~st ~f =
+  State.query_all ~st ~db ~f ~conv
+    {| SELECT * FROM results |}
 
 let find ~st = function
   | `Competition competition ->
@@ -195,6 +205,7 @@ let all_points ~st ~dancer ~role ~div =
            WHERE results.dancer2 = ? AND competitions.category = ? |}
       dancer
       (Category.to_int (Competitive div))
+  | Switch -> assert false (* TODO: proper error *)
 
 let promotion ~st ~event ~comp result =
   let get_dancer id = Dancer.get ~st id in

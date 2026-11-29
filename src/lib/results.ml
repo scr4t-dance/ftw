@@ -89,6 +89,7 @@ let points ~event ~comp ~role result =
       match (role : Role.t) with
       | Leader -> Competition.n_leaders comp
       | Follower -> Competition.n_follows comp
+      | Switch -> assert false (* TODO: proper error *)
     in
     let placement = placement result in
     Points.find ~date ~n ~placement
@@ -122,6 +123,8 @@ let ranking ~comp:_ results =
   let add ref r =
     let l, f = !ref in
     match r.target with
+    | Any Single { target = { dancer = _; points = _; }; role = Switch; } ->
+      assert false (* TODO: rewrite this whole function *)
     | Any Single { target = { dancer; points = _; }; role = Leader; } ->
       ref := (dancer :: l, f)
     | Any Single { target = { dancer; points = _; }; role = Follower; } ->
@@ -168,5 +171,3 @@ let ranking ~comp:_ results =
     octofinalists = to_presents octofinalists;
     only_prelims = to_presents prelims;
   }
-  
-

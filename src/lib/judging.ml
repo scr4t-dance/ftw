@@ -5,7 +5,9 @@
 (* ************************************************************************* *)
 
 type t =
-  | Head of { targets : [`Singles | `Couples ] }
+  | Head of { targets : [ `Switchers | `Singles | `Couples | `Trouples ] }
+  | Switchers
   | Leaders
   | Followers
   | Couples
+  | Trouples

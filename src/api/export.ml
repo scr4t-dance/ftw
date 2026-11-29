@@ -39,14 +39,14 @@ let export_results ~st comp =
 (* ************************************************************************* *)
 
 let all_singles_artefacts ~st ~phase
-    ~judge_artefacts ~head_artefacts (heats : Lib.Heat.regular) =
+    ~judge_artefacts ~head_artefacts (heats : Lib.Heat.regular Lib.Heat.heats) =
   let aux ~judging ~descr judge =
     let aux single =
       let target = Lib.Target.With_id.id single in
       let artefact = Db.Artefact.get ~descr ~st ~judge ~target in
       Db.Artefact.Targeted.to_toml { judge; target; artefact; }
     in
-    List.concat_map (fun (heat : Lib.Heat.one) ->
+    List.concat_map (fun (heat : Lib.Heat.regular) ->
         match (judging : Lib.Judging.t) with
         | Head { targets = `Singles } ->
           List.map aux heat.leaders @
@@ -55,12 +55,11 @@ let all_singles_artefacts ~st ~phase
           List.map aux heat.leaders
         | Followers ->
           List.map aux heat.followers
-        | Couples | Head { targets = `Couples } ->
+        | _ ->
           assert false
       ) (heats.unallocated :: Array.to_list heats.heats)
   in
   match Db.Judge.get ~st ~phase with
-  | Couples _ -> assert false
   | Singles { leaders; followers; head; } ->
     Otoml.array (
       List.concat_map (aux ~judging:Leaders ~descr:judge_artefacts) leaders @
@@ -69,20 +68,21 @@ let all_singles_artefacts ~st ~phase
     Otoml.array (
       Option.fold ~none:[] ~some:(aux ~judging:(Head { targets = `Singles}) ~descr:head_artefacts) head
     )
+  | _ -> assert false
 
 let all_couples_artefacts ~st ~phase
-    ~judge_artefacts ~head_artefacts (heats : Lib.Heat.regular) =
+    ~judge_artefacts ~head_artefacts (heats : Lib.Heat.regular Lib.Heat.heats) =
   let aux ~judging ~descr judge =
     let aux couple =
       let target = Lib.Target.With_id.id couple in
       let artefact = Db.Artefact.get ~descr ~st ~judge ~target in
       Db.Artefact.Targeted.to_toml { judge; target; artefact; }
     in
-    List.concat_map (fun (heat : Lib.Heat.one) ->
+    List.concat_map (fun (heat : Lib.Heat.regular) ->
         match (judging : Lib.Judging.t) with
         | Head { targets = `Couples } | Couples ->
           List.map aux heat.couples
-        | Leaders | Followers | Head { targets = `Singles } ->
+        | _ ->
           assert false
       ) (heats.unallocated :: Array.to_list heats.heats)
   in
@@ -94,10 +94,10 @@ let all_couples_artefacts ~st ~phase
     Otoml.array (
       Option.fold ~none:[] ~some:(aux ~judging:(Head { targets = `Couples }) ~descr:head_artefacts) head
     )
-  | Singles _ ->
+  | _ ->
     assert false
 
-let export_phase ~st phase =
+let export_phase ~st ~comp phase =
   let judge_artefacts = Lib.Phase.judge_artefact_descr phase in
   let head_artefacts = Lib.Phase.head_judge_artefact_descr phase in
   let ranking_algorithm = Lib.Phase.ranking_algorithm phase in
@@ -105,19 +105,26 @@ let export_phase ~st phase =
   let heats_toml, judge_artefacts_toml, head_artefacts_toml =
     match judge_panel with
     | Couples _ ->
-      let (Regular heats) = Db.Heat.get ~st ~phase:(Lib.Phase.id phase) in
-      let heats_toml = Db.Heat.regular_to_toml heats in
+      let heats =
+        match Db.Heat.get ~st ~comp ~phase with
+        | Regular heats -> heats | _ -> assert false
+      in
+      let heats_toml = Db.Heat.regular_heats_to_toml heats in
       let judge_artefacts_toml, head_artefacts_toml =
         all_couples_artefacts ~st ~phase:(Lib.Phase.id phase) ~judge_artefacts ~head_artefacts heats
       in
       heats_toml, judge_artefacts_toml, head_artefacts_toml
     | Singles _ ->
-      let (Regular heats) = Db.Heat.get ~st ~phase:(Lib.Phase.id phase) in
-      let heats_toml = Db.Heat.regular_to_toml heats in
+      let heats =
+        match Db.Heat.get ~st ~comp ~phase with
+        | Regular heats -> heats | _ -> assert false
+      in
+      let heats_toml = Db.Heat.regular_heats_to_toml heats in
       let judge_artefacts_toml, head_artefacts_toml =
         all_singles_artefacts ~st ~phase:(Lib.Phase.id phase) ~judge_artefacts ~head_artefacts heats
       in
       heats_toml, judge_artefacts_toml, head_artefacts_toml
+    | _ -> assert false (* TODO: fixme *)
   in
   let t = Otoml.table [
       "judge_artefacts_descr", Db.Artefact.Descr.to_toml judge_artefacts;
@@ -132,9 +139,9 @@ let export_phase ~st phase =
   let toml_key = Db.Round.toml_key (Lib.Phase.round phase) in
   toml_key, t
 
-let export_phases ~st phases =
+let export_phases ~st ~comp phases =
   Logs.debug ~src (fun k->k "Starting phases export...");
-  let l = List.map (export_phase ~st) phases in
+  let l = List.map (export_phase ~st ~comp) phases in
   l
 
 (* Competitions *)
@@ -156,7 +163,7 @@ let export_comp ~st comp =
   Logs.debug ~src (fun k->k "Exporting competition %d" (Lib.Competition.id comp));
   let results_fields = export_results ~st comp in
   let phases = Result.get_ok @@ Db.Competition.phases ~st comp in
-  let phases_fields = export_phases ~st phases in
+  let phases_fields = export_phases ~st ~comp phases in
   let t = Otoml.table (
       ("id", Otoml.integer (Lib.Competition.id comp)) ::
       ("name", Otoml.string (Lib.Competition.name comp)) ::
