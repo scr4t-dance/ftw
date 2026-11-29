@@ -22,10 +22,10 @@ let loader _root path req =
   | _ ->
     match find_sites_dir path with
     | None ->
-      Logs.debug ~src (fun m -> m "Path not found, returning 404");
+      Logs.warn ~src (fun m -> m "Path not found, returning 404");
       Template.render ~local:true ~root:Index ~title:"404 - Not Found"
         req `Not_Found [
-        Dream_html.(HTML.(p [] [txt "Not Found !!"]))
+        Dream_html.(HTML.(p [] [txt "404: Not Found"]))
       ]
     | Some dir ->
       Dream.from_filesystem dir path req

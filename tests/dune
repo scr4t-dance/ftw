@@ -19,15 +19,14 @@
 )
 
 ; Generate a test DB based on the acorn database (or snapshot thereof)
-;(rule
-;  (alias runtest)
-;  (mode (promote (until-clean)))
-;  (deps acorn.sqlite)
-;  (targets acorn-test.sqlite acorn-users.sqlite)
-;  (action
-;    (progn
-;      (run ftw snapshot  --db=acorn.sqlite --verbosity=error acorn-test.sqlite)
-;      (run ftw set-admin --db=acorn-test.sqlite --user-db=acorn-users.sqlite --dancer-id=13 admin passwd)
-;      (run ../src/tools/setup_comp.exe --db=acorn-test.sqlite --user-db=acorn-users.sqlite)
-;  ))
-;)
+(rule
+  (alias runtest)
+  (mode (promote (until-clean)))
+  (deps acorn.sqlite (glob_files *.tsv))
+  (targets acorn-test.sqlite acorn-users.sqlite)
+  (action
+    (progn
+      (run ftw snapshot  --db=acorn.sqlite --verbosity=error acorn-test.sqlite)
+      (run ../src/tools/setup_comp.exe --db=acorn-test.sqlite --user-db=acorn-users.sqlite)
+  ))
+)

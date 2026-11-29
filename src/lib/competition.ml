@@ -22,8 +22,8 @@ type t = {
   category : Category.t;
   n_leaders : int;
   n_follows : int;
-  (* TODO: replace these to properly count dancers in e.g. competitions with
-     trouples *)
+  n_switchs : int;
+  (* TODO: do better than encode triple_threats into switchers ? *)
   check_divs : bool;
   public : bool;
 }
@@ -41,6 +41,7 @@ let kind { kind; _ } = kind
 let category { category; _ } = category
 let n_leaders { n_leaders; _ } = n_leaders
 let n_follows { n_follows; _ } = n_follows
+let n_switchs { n_switchs; _ } = n_switchs
 let check_divs { check_divs; _ } = check_divs
 
 let print_compact fmt t =
@@ -52,12 +53,12 @@ let print_compact fmt t =
 
 let with_status status t = { t with status; }
 
-let with_n ~leaders ~followers t = 
-  { t with n_leaders = leaders; n_follows = followers; }
+let with_n ~leaders ~followers ~switchs t =
+  { t with n_leaders = leaders; n_follows = followers; n_switchs = switchs; }
 
 let mk ~id ~event ~status ~public ~name ~kind ~category
-    ~n_leaders ~n_follows ?(check_divs = true) () =
-  { id; event; status; public; name; kind; category; n_leaders; n_follows; check_divs; }
+    ~n_leaders ~n_follows ~n_switchs ?(check_divs = true) () =
+  { id; event; status; public; name; kind; category; n_leaders; n_follows; n_switchs; check_divs; }
 
 
 (* Some logic *)

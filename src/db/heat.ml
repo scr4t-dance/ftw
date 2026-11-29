@@ -192,6 +192,18 @@ let add_couple ~st ~phase ~heat ~leader ~follower =
                             AND dancer1 = ? AND dancer2 = ? AND dancer3 IS NULL |}
     phase heat leader follower
 
+let add_trouple ~st ~phase ~heat ~target1 ~target2 ~target3 =
+  let open Sqlite3_utils.Ty in
+  State.insert ~st ~db ~ty:[int; int; int; int; int]
+    {| INSERT INTO heats
+         (phase_id, heat_number, dancer1, dancer2, dancer3)
+         VALUES (?,?,?,?,?) |}
+    phase heat target1 target2 target3;
+  State.query_one_where ~st ~db ~conv:Id.conv ~p:[int; int; int; int; int]
+    {| SELECT id FROM heats WHERE phase_id = ? AND heat_number = ?
+                            AND dancer1 = ? AND dancer2 = ? AND dancer3 = ? |}
+    phase heat target1 target2 target3
+
 
 (* Helpers *)
 (* ******* *)
@@ -414,7 +426,7 @@ let one_targets (acc_l, acc_f, acc_c) { leaders; followers; couples; passages = 
 let regular_targets { unallocated; heats; } =
   Array.fold_left one_targets (one_targets (Singles.empty, Singles.empty, Couples.empty) unallocated) heats
 
-(* Singles heats *)  
+(* Singles heats *)
 let regen_singles ~min ~max leaders_set followers_set =
   let n_leaders = Singles.cardinal leaders_set in
   let n_followers = Singles.cardinal followers_set in
@@ -598,20 +610,22 @@ let init ~st ~phase targets =
     | _ -> 0
   in
   let phase_id = Lib.Phase.id phase in
-  List.fold_left (fun (n_leaders, n_follows) target ->
+  List.fold_left (fun (n_leaders, n_follows, n_switchs) target ->
     match (target : Lib.Dancer.id Lib.Target.any) with
     | Any Single { target; role; } ->
       ignore @@ add_single ~st ~phase:phase_id ~role ~heat target;
       begin match role with
-        | Leader -> (n_leaders + 1, n_follows)
-        | Follower -> (n_leaders, n_follows + 1)
-        | Switch -> assert false (* TODO: count switchers and trouples *)
+        | Leader -> (n_leaders + 1, n_follows, n_switchs)
+        | Follower -> (n_leaders, n_follows + 1, n_switchs)
+        | Switch -> (n_leaders, n_follows, n_switchs + 1)
       end
     | Any Couple { leader; follower; } ->
       ignore @@ add_couple ~st ~phase:phase_id ~heat ~leader ~follower;
-      (n_leaders + 1, n_follows + 1)
-    | Any Trouple _ -> assert false
-  ) (0,0) targets
+      (n_leaders + 1, n_follows + 1, n_switchs)
+    | Any Trouple { target1; target2; target3; } ->
+      ignore @@ add_trouple ~st ~phase:phase_id ~heat ~target1 ~target2 ~target3;
+      (n_leaders, n_follows, n_switchs + 3)
+  ) (0,0,0) targets
 
 
 (* Helpers *)

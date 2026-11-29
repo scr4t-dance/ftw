@@ -32,7 +32,7 @@ let create_jj ~st ~ev ~div ~head ~judges_leaders ~judges_follows () =
     Result.get_ok @@ Db.Competition.create ()
       ~st ~event_id:ev ~name:""
       ~public:false ~status:Registration
-      ~n_leaders:0 ~n_follows:0
+      ~n_leaders:0 ~n_follows:0 ~n_switchs:0
       ~kind:Jack_and_Jill ~category:(Competitive div)
   in
   let () = Db.Position.add ~st ~user:(user head) (Head_Judge {ev;comp = Lib.Competition.id comp}) in
@@ -85,12 +85,12 @@ let create_jj ~st ~ev ~div ~head ~judges_leaders ~judges_follows () =
   in
   ()
 
-let create_strictly ~st ~ev ~name ~head ~judges () =
+let create_strictly ~st ~ev ~name ~head ~judges ?bibs () =
   let comp =
     Result.get_ok @@ Db.Competition.create ()
       ~st ~event_id:ev ~name
       ~public:false ~status:Distribution
-      ~n_leaders:0 ~n_follows:0
+      ~n_leaders:0 ~n_follows:0 ~n_switchs:0
       ~kind:Strictly ~category:(Non_competitive Regular)
   in
   let () = Db.Position.add ~st ~user:(user head) (Head_Judge {ev;comp = Lib.Competition.id comp}) in
@@ -122,14 +122,29 @@ let create_strictly ~st ~ev ~name ~head ~judges () =
       couples = List.map dancer judges;
     })
   in
+  begin match bibs with
+    | None -> ()
+    | Some (file, find_dancer) ->
+      let ch = open_in file in
+      CCIO.read_lines_iter ch (fun line ->
+          if String.length line > 0 && line.[0] = '#' then ()
+          else match String.split_on_char '\t' line with
+            | bib :: leader_first_name :: leader_last_name :: follow_first_name :: follow_last_name :: _ ->
+              let bib = int_of_string bib in
+              let leader = find_dancer ~first_name:leader_first_name ~last_name:leader_last_name in
+              let follower = find_dancer ~first_name:follow_first_name ~last_name:follow_last_name in
+              Db.Bib.add ~st ~competition:(Lib.Competition.id comp) ~bib ~target:(Any (Couple { leader; follower; }))
+            | _ -> assert false
+        )
+  end;
   comp
 
-let _create_switch_jj ~st ~ev ~name ~head ~judges =
+let create_switch_jj ~st ~ev ~name ~head ~judges ?bibs () =
   let comp =
     Result.get_ok @@ Db.Competition.create ()
       ~st ~event_id:ev ~name
       ~public:false ~status:Distribution
-      ~n_leaders:0 ~n_follows:0
+      ~n_leaders:0 ~n_follows:0 ~n_switchs:0
       ~kind:Switch_JJ ~category:(Non_competitive Regular)
   in
   let () = Db.Position.add ~st ~user:(user head) (Head_Judge {ev;comp = Lib.Competition.id comp}) in
@@ -142,9 +157,9 @@ let _create_switch_jj ~st ~ev ~name ~head ~judges =
   in
   let () = List.iter (fun t -> Db.Position.add ~st ~user:(user t) (Judge {ev; comp = Lib.Competition.id comp; phase = Lib.Phase.id prelims; })) judges in
   let () =
-    Db.Judge.set ~st ~phase:(Lib.Phase.id prelims) (Couples {
+    Db.Judge.set ~st ~phase:(Lib.Phase.id prelims) (Switch {
       head = Some (dancer head);
-      couples = List.map dancer judges;
+      dancers = List.map dancer judges;
     })
   in
   let finals =
@@ -161,6 +176,78 @@ let _create_switch_jj ~st ~ev ~name ~head ~judges =
       couples = List.map dancer judges;
     })
   in
+  begin match bibs with
+    | None -> ()
+    | Some (file, find_dancer) ->
+      let ch = open_in file in
+      CCIO.read_lines_iter ch (fun line ->
+          if String.length line > 0 && line.[0] = '#' then ()
+          else match String.split_on_char '\t' line with
+            | bib :: first_name :: last_name :: _ ->
+              let bib = int_of_string bib in
+              let dancer = find_dancer ~first_name ~last_name in
+              Db.Bib.add ~st ~competition:(Lib.Competition.id comp) ~bib ~target:(Any (Single { target = dancer; role = Switch; }))
+            | _ -> assert false
+        )
+  end;
+  comp
+
+let create_triple ~st ~ev ~name ~head ~judges ?bibs () =
+  let comp =
+    Result.get_ok @@ Db.Competition.create ()
+      ~st ~event_id:ev ~name
+      ~public:false ~status:Distribution
+      ~n_leaders:0 ~n_follows:0 ~n_switchs:0
+      ~kind:Triple_threat ~category:(Non_competitive Regular)
+  in
+  let () = Db.Position.add ~st ~user:(user head) (Head_Judge {ev;comp = Lib.Competition.id comp}) in
+  let prelims =
+    Result.get_ok @@ Db.Phase.create ~st ~status:Inactive
+      (Lib.Competition.id comp) Prelims
+      ~ranking_algorithm
+      ~judge_artefact_descr:(Yans criterions)
+      ~head_judge_artefact_descr:(Yans { criterions = ["*"]})
+  in
+  let () = List.iter (fun t -> Db.Position.add ~st ~user:(user t) (Judge {ev; comp = Lib.Competition.id comp; phase = Lib.Phase.id prelims; })) judges in
+  let () =
+    Db.Judge.set ~st ~phase:(Lib.Phase.id prelims) (Trouples {
+      head = Some (dancer head);
+      trouples = List.map dancer judges;
+    })
+  in
+  let finals =
+    Result.get_ok @@ Db.Phase.create ~st ~status:Inactive
+      (Lib.Competition.id comp) Finals
+      ~ranking_algorithm:(RPSS ())
+      ~judge_artefact_descr:Ranking
+      ~head_judge_artefact_descr:Ranking
+  in
+  let () = List.iter (fun t -> Db.Position.add ~st ~user:(user t) (Judge {ev; comp = Lib.Competition.id comp; phase = Lib.Phase.id finals; })) judges in
+  let () =
+    Db.Judge.set ~st ~phase:(Lib.Phase.id finals) (Trouples {
+      head = Some (dancer head);
+      trouples = List.map dancer judges;
+    })
+  in
+  begin match bibs with
+    | None -> ()
+    | Some (file, find_dancer) ->
+      let ch = open_in file in
+      CCIO.read_lines_iter ch (fun line ->
+          if String.length line > 0 && line.[0] = '#' then ()
+          else match String.split_on_char '\t' line with
+            | bib :: dancer1_first_name :: dancer1_last_name ::
+                     dancer2_first_name :: dancer2_last_name ::
+                     dancer3_first_name :: dancer3_last_name :: _ ->
+              let bib = int_of_string bib in
+              let dancer1 = find_dancer ~first_name:dancer1_first_name ~last_name:dancer1_last_name in
+              let dancer2 = find_dancer ~first_name:dancer2_first_name ~last_name:dancer2_last_name in
+              let dancer3 = find_dancer ~first_name:dancer3_first_name ~last_name:dancer3_last_name in
+              Db.Bib.add ~st ~competition:(Lib.Competition.id comp) ~bib
+                ~target:(Any (Trouple { target1= dancer1; target2 = dancer2; target3 = dancer3; }))
+            | _ -> assert false
+        )
+  end;
   comp
 
 
@@ -170,7 +257,7 @@ let create_all_in ~st ~ev ~head ~judges ~high () =
       ~st ~event_id:ev
       ~name:(Format.asprintf "All-In(%a)" Lib.Role.print high)
       ~public:false ~status:Setup
-      ~n_leaders:0 ~n_follows:0
+      ~n_leaders:0 ~n_follows:0 ~n_switchs:0
       ~kind:(High_low { high }) ~category:(Non_competitive Regular)
   in
   let () = Db.Position.add ~st ~user:(user head) (Head_Judge {ev;comp = Lib.Competition.id comp}) in
@@ -231,6 +318,8 @@ let exec ~st () =
   let _augustin = mk ~st ~dancer:434 ~username:"augustin" ~pwd:"" in
   let _berton = mk ~st ~dancer:70 ~username:"berton" ~pwd:"" in
   let _romain = mk ~st ~dancer:92 ~username:"romain" ~pwd:"" in
+  let _theo = mk ~st ~dancer:42 ~username:"theo" ~pwd:"" in
+  let _camille = mk ~st ~dancer:123 ~username:"camille" ~pwd:"" in
 
   (* Event & Comps *)
   let ev =
@@ -242,6 +331,14 @@ let exec ~st () =
   in
 
   let () = Db.Position.add ~st ~user:clerk (Clerk {ev}) in
+
+
+  let index = lazy (Db.Dancer.Index.mk ~st) in
+  let _find_dancer ~first_name ~last_name =
+    match Db.Dancer.Index.find ~limit:0 (Lazy.force index) ~first_name ~last_name with
+    | Found dancer -> Lib.Dancer.id dancer
+    | Not_found _ -> Lib.Dancer.id @@ Db.Dancer.add ~st ~first_name ~last_name ~as_leader:None ~as_follower:None ()
+  in
 
   (* SCR4T J&J *)
   (*
@@ -268,62 +365,50 @@ let exec ~st () =
   (* Strictly w/ division *)
   let _strictly_novice =
     create_strictly ()
-      ~name:""
+      ~name:"Strictly Initié"
       ~st ~ev ~head:_emilie
       ~judges:[_augustin; _dom; _lisa]
+      ~bibs:("strictly_novice.tsv", _find_dancer)
   in
   let _strictly_inter =
     create_strictly ()
+      ~name:"Strictly Inter"
       ~st ~ev ~head:_lea
       ~judges:[_berton; _corbet; _romain]
+      ~bibs:("strictly_inter.tsv", _find_dancer)
   in
   let _strictly_inter =
     create_strictly ()
+      ~name:"Strictly Avancé"
       ~st ~ev ~head:_marianne
       ~judges:[_filam; _gaelle; _riri]
+      ~bibs:("strictly_adv.tsv", _find_dancer)
   in
 
 
   let _switch =
-    (* TODO *) ()
+    create_switch_jj ()
+      ~name:"Switch J&J"
+      ~st ~ev ~head:_romain
+      ~judges:[_lea; _theo; _alexis]
+      ~bibs:("switch.tsv", _find_dancer)
   in
 
   let _steal =
-    (* TODO *) ()
+    create_triple ()
+      ~name:"Steal"
+      ~st ~ev ~head:_gaelle
+      ~judges:[_filam; _marianne; _camille]
+      ~bibs:("steal.tsv", _find_dancer)
   in
 
   let _double_trouble =
-    (* TODO *) ()
+    create_triple ()
+      ~name:"Double Trouble"
+      ~st ~ev ~head:_emilie
+      ~judges:[_corbet; _alix; _lisa]
+      ~bibs:("trouble.tsv", _find_dancer)
   in
-
-  (*
-  let () =
-    let index = Ftw.Dancer.Index.mk ~st in
-    let find_dancer ~first_name ~last_name =
-      match Ftw.Dancer.Index.find ~limit:0 index ~first_name ~last_name with
-      | Found dancer -> Ftw.Dancer.id dancer
-      | Not_found _ -> Ftw.Dancer.id @@ Ftw.Dancer.add ~st ~first_name ~last_name ~as_leader:None ~as_follower:None ()
-    in
-    let ch = open_in "tests/couples.tmp" in
-    CCIO.read_lines_iter ch (fun line ->
-      if String.length line > 0 && line.[0] = '#' then ()
-      else match String.split_on_char '\t' line with
-      | comp :: bib :: leader_first_name :: leader_last_name :: follow_first_name :: follow_last_name :: _ ->
-        let bib = int_of_string bib in
-        let leader = find_dancer ~first_name:leader_first_name ~last_name:leader_last_name in
-        let follower = find_dancer ~first_name:follow_first_name ~last_name:follow_last_name in
-        let comp =
-          match comp with
-          | "novice" -> novice
-          | "inter" -> inter
-          | _ -> assert false
-        in
-        Ftw.Bib.add ~st ~competition:(Ftw.Competition.id comp) ~bib ~target:(Any (Couple { leader; follower; }))
-      | _ -> assert false
-      )
-  in
-
-  *)
 
   ()
 

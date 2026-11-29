@@ -340,6 +340,11 @@ class virtual importer (st : Db.State.t) = object(self)
     let category = find t Db.Category.of_toml ["category"] in
     let n_leaders = find t Otoml.get_integer ["leaders"] in
     let n_follows = find t Otoml.get_integer ["follows"] in
+    let n_switchs =
+      match find_opt t Otoml.get_integer ["switchs"] with
+      | None -> 0
+      | Some n -> n
+    in
     let check_divs = find_opt t Otoml.get_boolean ["check_divs"] in
     let public = Option.value ~default:true (find_opt t get_boolean ["public"]) in
     let comp =
@@ -348,12 +353,12 @@ class virtual importer (st : Db.State.t) = object(self)
         Result.get_ok @@ Db.Competition.create ()
           ~st ~public ~status:Finished
           ~event_id:event ~name ~kind ~category
-          ~n_leaders ~n_follows ?check_divs
+          ~n_leaders ~n_follows ~n_switchs ?check_divs
       | Some id ->
         Result.get_ok @@ Db.Competition.import ()
           ~st ~id ~public ~status:Finished
           ~event_id:event ~name ~kind ~category
-          ~n_leaders ~n_follows ?check_divs;
+          ~n_leaders ~n_follows ~n_switchs ?check_divs;
         Result.get_ok @@ Db.Competition.get ~st id
     in
     self#import_bibs ~event ~comp t;

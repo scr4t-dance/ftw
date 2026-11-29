@@ -50,7 +50,7 @@ val regen_couples :
 
 val init :
     st:State.t -> phase:Lib.Phase.t ->
-    Lib.Dancer.id Lib.Target.any list -> int * int
+    Lib.Dancer.id Lib.Target.any list -> int * int * int
 
 val add_single :
   st:State.t -> phase:Lib.Phase.id ->

@@ -51,6 +51,7 @@ val category : t -> Category.t
 
 val n_leaders : t -> int
 val n_follows : t -> int
+val n_switchs : t -> int
 (** Number of leaders and follows that participated in the competition.
     Note that in some cases (mostly for old competitions), this information
     may be missing and therefore this will return [0]. *)
@@ -78,13 +79,13 @@ val mk :
   id:id -> event:Event.id ->
   status:status -> public:bool ->
   name:string -> kind:Kind.t -> category:Category.t ->
-  n_leaders:int -> n_follows:int ->
+  n_leaders:int -> n_follows:int -> n_switchs:int ->
   ?check_divs:bool -> unit -> t
 (** Raw creation function. *)
 
 val with_status : status -> t -> t
 (** Update the status of a competition *)
 
-val with_n : leaders:int -> followers:int -> t -> t
+val with_n : leaders:int -> followers:int -> switchs:int -> t -> t
 (** Update the number of leaders and followers of a competition. *)
 

@@ -29,21 +29,22 @@ let search_bar ~csrf_tag ~ev =
   ]
 
 let distrib_cell ~csrf_tag ~comp ~dancer ~role ~bib:bib_opt prev =
-  let dancer_divs =
-    match (role : Lib.Role.t) with
-    | Leader -> Lib.Dancer.as_leader dancer
-    | Follower -> Lib.Dancer.as_follower dancer
-    | Switch -> assert false (* TODO: fix this *)
-  in
   let can_compete =
+    let dancer_divs = lazy (
+      match (role : Lib.Role.t) with
+      | Leader -> Lib.Dancer.as_leader dancer
+      | Follower -> Lib.Dancer.as_follower dancer
+      | Switch -> assert false (* TODO: fix this *)
+    )
+    in
     match Lib.Competition.kind comp, Lib.Competition.category comp with
-    | Jack_and_Jill, Competitive div -> Lib.Divisions.includes div dancer_divs
+    | Jack_and_Jill, Competitive div -> Lib.Divisions.includes div (Lazy.force dancer_divs)
     | High_low { high; }, _ ->
       if Lib.Role.equal role high then
-        Lib.Divisions.includes Intermediate dancer_divs ||
-        Lib.Divisions.includes Advanced dancer_divs
+        Lib.Divisions.includes Intermediate (Lazy.force dancer_divs) ||
+        Lib.Divisions.includes Advanced (Lazy.force dancer_divs)
       else
-        Lib.Divisions.includes Novice dancer_divs
+        Lib.Divisions.includes Novice (Lazy.force dancer_divs)
     | _ -> true
   in
   if can_compete then
@@ -67,7 +68,7 @@ let distrib_cell ~csrf_tag ~comp ~dancer ~role ~bib:bib_opt prev =
         csrf_tag;
         input [type_ "hidden"; name "comp"; value "%d" (Lib.Competition.id comp)];
         input [type_ "hidden"; name "dancer"; value "%d" (Lib.Dancer.id dancer)];
-        input [type_ "hidden"; name "role"; value "%s" (match (role : Lib.Role.t) with Leader -> "Leader" | Follower -> "Follower" | Switch -> assert false)];
+        input [type_ "hidden"; name "role"; value "%s" (match (role : Lib.Role.t) with Leader -> "Leader" | Follower -> "Follower" | Switch -> "Switch")];
         div [class_ "input-group mb-1 %s" (match prev with `Neutral -> "" | `Bad _ | `Good -> "has-validation")] [
           span [class_ "input-group-text"; id "%s" sid] [txt "#"];
           input [ type_ "text"; name "bib"; Aria.describedby "%s" sid;
@@ -98,12 +99,25 @@ let distrib_row ~csrf_tag (dancer, comps) =
         div [class_ "col text-start"] [txt "Leader: %s" (Display.divisions (Lib.Dancer.as_leader dancer))];
         div [class_ "col text-center"] [txt "%s %s" (Lib.Dancer.first_name dancer) (Lib.Dancer.last_name dancer)];
         div [class_ "col text-end"] [txt "Follower: %s" (Display.divisions (Lib.Dancer.as_follower dancer))];
-      ] :: List.map (fun (comp, bib_leader, bib_follow) ->
-        div [class_"row py-2 border-1 border-top"] [
-          div [class_ "col text-start"] [distrib_cell ~csrf_tag ~comp ~dancer ~role:Leader ~bib:bib_leader `Neutral];
-          div [class_ "col text-center"] [txt "%s" (Display.competition_name comp)];
-          div [class_ "col text-end"] [distrib_cell ~csrf_tag ~comp ~dancer ~role:Follower ~bib:bib_follow `Neutral];
-        ]
+      ] :: List.map (function
+          | `Triple_threat (comp) ->
+            div [class_"row py-2 border-1 border-top"] [
+              div [class_ "col text-start"] [txt "..."];
+              div [class_ "col text-center"] [txt "%s" (Display.competition_name comp)];
+              div [class_ "col text-end"] [txt "..."]
+            ]
+          | `Switch (comp, bib) ->
+            div [class_"row py-2 border-1 border-top"] [
+              div [class_ "col text-start"] [distrib_cell ~csrf_tag ~comp ~dancer ~role:Switch ~bib `Neutral];
+              div [class_ "col text-center"] [txt "%s" (Display.competition_name comp)];
+              div [class_ "col text-end"] [txt "..."]
+               ]
+          | `Regular (comp, bib_leader, bib_follow) ->
+            div [class_"row py-2 border-1 border-top"] [
+              div [class_ "col text-start"] [distrib_cell ~csrf_tag ~comp ~dancer ~role:Leader ~bib:bib_leader `Neutral];
+              div [class_ "col text-center"] [txt "%s" (Display.competition_name comp)];
+              div [class_ "col text-end"] [distrib_cell ~csrf_tag ~comp ~dancer ~role:Follower ~bib:bib_follow `Neutral];
+            ]
         ) comps
     );
   ]
@@ -201,9 +215,15 @@ let search_api : Endpoint.t =
               List.map (fun dancer ->
                   let* comp_bibs =
                     List.map (fun comp ->
-                        let* leader_bib = Api.Bib.find ~st ~comp (Any (Single { target = dancer; role = Leader })) in
-                        let* follow_bib = Api.Bib.find ~st ~comp (Any (Single { target = dancer; role = Follower })) in
-                        ok @@ (comp, leader_bib, follow_bib)
+                        match Lib.Competition.kind comp with
+                        | Triple_threat -> ok @@ `Triple_threat comp
+                        | Switch_JJ ->
+                          let* bib = Api.Bib.find ~st ?user ~comp (Any (Single { target = dancer; role = Switch })) in
+                          ok @@ (`Switch (comp, bib))
+                        | _ ->
+                          let* leader_bib = Api.Bib.find ~st ?user ~comp (Any (Single { target = dancer; role = Leader })) in
+                          let* follow_bib = Api.Bib.find ~st ?user ~comp (Any (Single { target = dancer; role = Follower })) in
+                          ok @@ (`Regular (comp, leader_bib, follow_bib))
                       ) comps
                     |> Result.List.all
                   in
@@ -299,9 +319,15 @@ let add_dancer : Endpoint.t =
         let* dancer = Api.Dancer.add () ~st ~first_name ~last_name ~as_leader:None ~as_follower:None in
         let* comp_bibs =
           List.map (fun comp ->
-              let* leader_bib = Api.Bib.find ~st ~comp (Any (Single { target = dancer; role = Leader })) in
-              let* follow_bib = Api.Bib.find ~st ~comp (Any (Single { target = dancer; role = Follower })) in
-              ok @@ (comp, leader_bib, follow_bib)
+              match Lib.Competition.kind comp with
+              | Triple_threat -> ok @@ `Triple_threat comp
+              | Switch_JJ ->
+                let* bib = Api.Bib.find ~st ?user ~comp (Any (Single { target = dancer; role = Switch })) in
+                ok @@ (`Switch (comp, bib))
+              | _ ->
+                let* leader_bib = Api.Bib.find ~st ~comp (Any (Single { target = dancer; role = Leader })) in
+                let* follow_bib = Api.Bib.find ~st ~comp (Any (Single { target = dancer; role = Follower })) in
+                ok @@ (`Regular (comp, leader_bib, follow_bib))
             ) comps
           |> Result.List.all
         in

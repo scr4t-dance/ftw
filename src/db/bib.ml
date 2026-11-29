@@ -24,9 +24,7 @@ let () =
           dancer_id INTEGER REFERENCES dancers(id),
           competition_id INTEGER REFERENCES competitions(id),
           bib INTEGER NOT NULL,
-          role INTEGER NOT NULL,
-
-          PRIMARY KEY(bib,competition_id,role)
+          role INTEGER NOT NULL
         )
       |})
 
@@ -45,6 +43,12 @@ let conv =
     )
 
 let conv_one_bib = function
+  (* Trouple cases *)
+  | { dancer_id = target1; role = Switch; bib = bib1; _ } ::
+    { dancer_id = target2; role = Switch; bib = bib2; _ } ::
+    { dancer_id = target3; role = Switch; bib = bib3; _ } :: r
+    when Lib.Id.equal bib1 bib2 && Lib.Id.equal bib2 bib3 ->
+    Some (r, bib1, Lib.Target.Any (Trouple { target1; target2; target3; }))
   (* Couple cases;
      the "ORDER BY" clause in the SQL query should ensure the order. *)
   | { dancer_id = leader; role = Leader; bib = leader_bib; _ } ::
@@ -152,8 +156,10 @@ let add ~st ~competition ~target ~bib =
   | Any Couple { leader; follower; } ->
     insert_row ~st ~bib ~competition ~dancer:leader ~role:Leader;
     insert_row ~st ~bib ~competition ~dancer:follower ~role:Follower
-  | Any Trouple _ ->
-    failwith "TODO"
+  | Any Trouple { target1; target2; target3; } ->
+    insert_row ~st ~bib ~competition ~dancer:target1 ~role:Switch;
+    insert_row ~st ~bib ~competition ~dancer:target2 ~role:Switch;
+    insert_row ~st ~bib ~competition ~dancer:target3 ~role:Switch
 
 let delete ~st ~competition ~bib =
   let existing_target = get ~st ~competition ~bib in

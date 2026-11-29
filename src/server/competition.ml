@@ -29,22 +29,26 @@ let comp_infos comp =
         txt "Followers: %d" (Lib.Competition.n_follows comp);
       ];
       div [class_ "col"] [
+        txt "Switchs: %d" (Lib.Competition.n_switchs comp);
+      ];
+      div [class_ "col"] [
         a [path_attr href Paths.Page.comp_bibs (Lib.Competition.id comp)] [txt "bibs"];
       ];
     ];
   ]
 
 let count_bibs bibs =
-  let n_leaders, n_followers =
-    List.fold_left (fun (n_l, n_f) (_bib, target) ->
+  let n_leaders, n_followers, n_switchs =
+    List.fold_left (fun (n_l, n_f, n_s) (_bib, target) ->
       match (target : _ Lib.Target.any) with
-      | Any Single { target = _; role = Leader; } -> (n_l + 1, n_f)
-      | Any Single { target = _; role = Follower; } -> (n_l, n_f + 1)
-      | Any Couple _ -> (n_l + 1, n_f + 1)
-      | _ -> Logs.err (fun k->k "unexpected target !"); n_l, n_f
-    ) (0,0) bibs
+      | Any Single { target = _; role = Leader; } -> (n_l + 1, n_f, n_s)
+      | Any Single { target = _; role = Follower; } -> (n_l, n_f + 1, n_s)
+      | Any Single { target = _; role = Switch; } -> (n_l, n_f, n_s + 1)
+      | Any Couple _ -> (n_l + 1, n_f + 1, n_s)
+      | Any Trouple _ -> n_l, n_f, n_s + 3
+    ) (0,0,0) bibs
   in
-  n_leaders, n_followers
+  n_leaders, n_followers, n_switchs
 
 let phase_item_status phase =
   match Lib.Phase.status phase with
@@ -69,7 +73,7 @@ let admin_panel_registration ~comp =
   ]
 
 let admin_panel_distrib ~comp ~bibs =
-  let n_leaders, n_followers = count_bibs bibs in
+  let n_leaders, n_followers, n_switchs = count_bibs bibs in
   [
     comp_infos comp;
     div [class_ "row border-top border-2 my-2 py-2"] [
@@ -79,6 +83,9 @@ let admin_panel_distrib ~comp ~bibs =
       ];
       div [class_ "col"] [
         txt "Followers : %d" n_followers;
+      ];
+      div [class_ "col"] [
+        txt "Switchs : %d" n_switchs;
       ];
     ];
     div [class_ "row px-2 py-2"] [
@@ -150,15 +157,17 @@ let admin_comp_start : Endpoint.t =
             let comp = Lib.Competition.with_status Progress comp in
             let* bibs = Api.Bib.get_all ~st ?user comp in
             let targets = List.map snd bibs in
-            let n_leaders, n_follows =
-              List.fold_left (fun (n_l, n_f) target ->
+            let n_leaders, n_follows, n_switchs =
+              List.fold_left (fun (n_l, n_f, n_s) target ->
                   match (target : _ Lib.Target.any) with
-                  | Any Single { role = Leader; _ } -> (n_l + 1, n_f)
-                  | Any Single { role = Follower; _ } -> (n_l, n_f + 1)
-                  | Any Couple _ -> (n_l + 1, n_f + 1)
-                  | _ -> n_l, n_f) (0,0) targets
+                  | Any Single { role = Leader; _ } -> (n_l + 1, n_f, n_s)
+                  | Any Single { role = Follower; _ } -> (n_l, n_f + 1, n_s)
+                  | Any Single { role = Switch; _ } -> (n_l, n_f, n_s + 1)
+                  | Any Couple _ -> (n_l + 1, n_f + 1, n_s)
+                  | Any Trouple _ -> n_l, n_f, n_s + 3
+                ) (0,0,0) targets
             in
-            let comp = Lib.Competition.with_n ~leaders:n_leaders ~followers:n_follows comp in
+            let comp = Lib.Competition.with_n ~leaders:n_leaders ~followers:n_follows ~switchs:n_switchs comp in
             let* () = Api.Competition.update ~st ?user ~ev comp in
             ok (comp, targets)
           | _ -> err @@ Lib.Error.Internal (msg "")
@@ -283,45 +292,68 @@ let bibs_singles bibs =
       ) bibs);
   ]
 
-let bibs_view ~bibs =
-  let bibs = List.sort (fun (b, _) (b', _) -> Lib.Id.compare b' b) bibs in
-  let leaders, follows, couples =
-    List.fold_left (fun (l, f, c) (bib, target) ->
-      (* let target = Lib.Target.map_any ~f:(Db.Dancer.get ~st) target in *)
-        match (target : _ Lib.Target.any) with
-      | Any (Single { role = Leader; _ } as target) -> (bib, target) :: l, f, c
-      | Any (Single { role = Follower; _ } as target) -> l, (bib, target) :: f, c
-      | Any Couple _ -> l, f, (bib, target) :: c
-      | Any _ -> assert false
-    ) ([], [], []) bibs
-  in
-  div [class_ "row"] [
-    h3 [] [txt "Bibs"];
-    (match leaders, follows with
-    | [], [] -> null []
-    | _, _ ->
-      div [class_ "row"] [
-        div [class_ "col"] [
-          h5 [] [txt "Leaders"];
-          bibs_singles leaders;
-        ];
-        div [class_ "col"] [
-          h5 [] [txt "Followers"];
-          bibs_singles follows;
-        ];
+let bibs_view ~comp ~bibs =
+  match Lib.Competition.kind comp with
+  | Switch_JJ ->
+    let bibs = List.sort (fun (b, _) (b', _) -> Lib.Id.compare b b') bibs in
+    div [class_ "row"] [
+      h3 [] [txt "Bibs"];
+      div [class_ "col"] [
+        h5 [] [txt "Switchs"];
+        bibs_singles @@ List.map (function
+            | bib, Lib.Target.Any (Single { role = Switch; _ } as target) -> (bib, target)
+            | _ -> assert false
+          ) bibs
       ]
-    );
-    (match couples with
-    | [] -> null []
-    | _ ->
-      div [class_ "row"] [
-        div [class_ "col"] [
-          h5 [] [txt "Couples"];
-          bib_table couples;
-        ]
+    ]
+  | Triple_threat ->
+    let bibs = List.sort (fun (b, _) (b', _) -> Lib.Id.compare b b') bibs in
+    div [class_ "row"] [
+      h3 [] [txt "Bibs"];
+      div [class_ "col"] [
+        h5 [] [txt "Switchs"];
+        bib_table @@ bibs
       ]
-    );
-  ]
+    ]
+  | _ ->
+    let bibs = List.sort (fun (b, _) (b', _) -> Lib.Id.compare b' b) bibs in
+    let leaders, follows, couples =
+      List.fold_left (fun (l, f, c) (bib, target) ->
+          (* let target = Lib.Target.map_any ~f:(Db.Dancer.get ~st) target in *)
+          match (target : _ Lib.Target.any) with
+          | Any (Single { role = Leader; _ } as target) -> (bib, target) :: l, f, c
+          | Any (Single { role = Follower; _ } as target) -> l, (bib, target) :: f, c
+          | Any Couple _ -> l, f, (bib, target) :: c
+          | Any _ -> assert false
+        ) ([], [], []) bibs
+    in
+    div [class_ "row"] [
+      h3 [] [txt "Bibs"];
+      (match leaders, follows with
+       | [], [] -> null []
+       | _, _ ->
+         div [class_ "row"] [
+           div [class_ "col"] [
+             h5 [] [txt "Leaders"];
+             bibs_singles leaders;
+           ];
+           div [class_ "col"] [
+             h5 [] [txt "Followers"];
+             bibs_singles follows;
+           ];
+         ]
+      );
+      (match couples with
+       | [] -> null []
+       | _ ->
+         div [class_ "row"] [
+           div [class_ "col"] [
+             h5 [] [txt "Couples"];
+             bib_table couples;
+           ]
+         ]
+      );
+    ]
 
 let target_row ?rank ~target () =
   match (target : _ Lib.Target.any) with
@@ -379,7 +411,7 @@ let htmx_view : Endpoint.t =
         match status with
         | `Setup -> [txt "Setup in progress..."]
         | `Registration -> [txt "Registration in progress..."]
-        | `Distribution bibs -> [bibs_view ~bibs]
+        | `Distribution (comp, bibs) -> [bibs_view ~comp ~bibs]
         | `Progress phase ->
           [div
              [ path_attr Hx.get Paths.Htmx.phase_view (Lib.Phase.id phase);
@@ -408,7 +440,7 @@ let htmx_view : Endpoint.t =
                 ok @@ (bib, target))
             |> Result.List.all
           in
-          ok @@ `Body (`Distribution bibs)
+          ok @@ `Body (`Distribution (comp, bibs))
         | Progress ->
           let* phases = Api.Competition.phases ~st ?user comp in
           let rec find_phase = function

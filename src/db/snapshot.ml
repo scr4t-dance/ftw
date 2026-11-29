@@ -24,6 +24,7 @@ let make ~origin_db_path ~target_db_path =
       ~main_path:target_db_path
       ~user_path:":memory:"
   in
+  (*
   let* _l =
     let* l = Event.list ~st in
     l
@@ -40,6 +41,7 @@ let make ~origin_db_path ~target_db_path =
       )
     |> Result.List.all
   in
+  *)
 
   Dancer.iter ~st ~f:(fun dancer ->
       Dancer.Private.import ~st:st' ()

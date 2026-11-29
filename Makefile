@@ -28,6 +28,9 @@ build:
 # Tests, Docs & misc #
 ######################
 
+run: build
+	dune exec -- ftw -vv --db=tests/acorn-test.sqlite --user-db=tests/acorn-users.sqlite
+
 demo: build
 	dune exec -- ftw -vv --db=tests/demo.sqlite --user-db=tests/demo-users.sqlite
 

@@ -35,14 +35,15 @@ let () =
           category INTEGER REFERENCES competition_categories(id),
           num_leaders INTEGER,
           num_followers INTEGER,
+          num_switchs INTEGER,
           check_divs INTEGER
         )
     |})
 
 let conv =
   Conv.mk
-    Sqlite3_utils.Ty.[int; int; int; int; text; int; int; int; int; int; ]
-    (fun id event status public name kind category n_leaders n_follows check_divs ->
+    Sqlite3_utils.Ty.[int; int; int; int; text; int; int; int; int; int; int; ]
+    (fun id event status public name kind category n_leaders n_follows n_switchs check_divs ->
        let* status =
          match status_of_enum status with
          | Some status -> ok status
@@ -52,7 +53,7 @@ let conv =
       let check_divs = Bool.of_int check_divs in
       let kind = Kind.of_int kind in
       let category = Category.of_int category in
-      ok @@ mk ~id ~event ~status ~public ~name ~kind ~category ~n_leaders ~n_follows ~check_divs ())
+      ok @@ mk ~id ~event ~status ~public ~name ~kind ~category ~n_leaders ~n_follows ~n_switchs ~check_divs ())
 
 let get ~st id =
   let@? () = __POS__ %> msg "Fetching competition %a" Lib.Id.print id in
@@ -71,15 +72,15 @@ let ids_from_event ~st event_id =
 
 let create ~st
     ~event_id ~status ~public ?(check_divs=true)
-    ~name ~kind ~category ~n_leaders ~n_follows
+    ~name ~kind ~category ~n_leaders ~n_follows ~n_switchs
     () =
   let@? () = __POS__ %> msg "Creating new competition" in
-  State.insert ~st ~db ~ty:Db.Ty.[ int; int; int; text; int; int; int; int; int ]
+  State.insert ~st ~db ~ty:Db.Ty.[ int; int; int; text; int; int; int; int; int; int ]
     {| INSERT INTO competitions
-       (event, status, public, name, kind, category, num_leaders, num_followers,check_divs)
-       VALUES (?,?,?,?,?,?,?,?,?) |}
+       (event, status, public, name, kind, category, num_leaders, num_followers, num_switchs, check_divs)
+       VALUES (?,?,?,?,?,?,?,?,?,?) |}
     event_id (status_to_enum status) (if public then 1 else 0) name (Kind.to_int kind) (Category.to_int category)
-    n_leaders n_follows (Bool.to_int check_divs);
+    n_leaders n_follows n_switchs (Bool.to_int check_divs);
   (* TODO: try and get the id of the new competition from the insert statement above,
      rather than using a new query *)
   let* t =
@@ -92,28 +93,28 @@ let create ~st
 
 let update ~st t =
   let@? () = __POS__ %> msg "Updating event %a" Lib.Id.print (event t) in
-  ok @@ State.insert ~st ~db ~ty:Db.Ty.[ int; int; int; text; int; int; int; int; int; int ]
+  ok @@ State.insert ~st ~db ~ty:Db.Ty.[ int; int; int; text; int; int; int; int; int; int; int ]
     {| UPDATE competitions SET
        event = ?, status = ?, public = ?, name = ?, kind = ?, category = ?,
-       num_leaders = ?, num_followers = ?, check_divs = ?
+       num_leaders = ?, num_followers = ?, num_switchs = ?, check_divs = ?
       WHERE id = ? |}
       (event t) (status_to_enum (status t)) (if public t then 1 else 0)
       (name t) (Kind.to_int (kind t)) (Category.to_int (category t))
-      (n_leaders t) (n_follows t) (Bool.to_int (check_divs t)) (id t)
+      (n_leaders t) (n_follows t) (n_switchs t) (Bool.to_int (check_divs t)) (id t)
 
 let import ~st ~id:comp_id ~status ~public
     ~event_id ?(check_divs=true)
     ~name ~kind ~category
-    ~n_leaders ~n_follows
+    ~n_leaders ~n_follows ~n_switchs
     () =
   let@? () = __POS__ %> msg "Importing event" in
   let open Db.Ty in
-  ok @@ State.insert ~st ~db ~ty:[ int; int; int; int; text; int; int; int; int; int ]
+  ok @@ State.insert ~st ~db ~ty:[ int; int; int; int; text; int; int; int; int; int; int ]
     {| INSERT INTO competitions
-       (id, status, public, event, name, kind, category, num_leaders, num_followers,check_divs)
-       VALUES (?,?,?,?,?,?,?,?,?,?) |}
+       (id, status, public, event, name, kind, category, num_leaders, num_followers, num_switchs, check_divs)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?) |}
     comp_id (status_to_enum status) (if public then 1 else 0) event_id name (Kind.to_int kind) (Category.to_int category)
-    n_leaders n_follows (Bool.to_int check_divs)
+    n_leaders n_follows n_switchs (Bool.to_int check_divs)
 
 (* TODO: move this function to `phase.ml` *)
 let phases ~st comp =

@@ -56,8 +56,10 @@ let () =
   State.add_init_descr_table ()
     ~table_name:"judging_names" ~to_int
     ~to_descr:to_string ~db:Main ~values:[
+      Head { targets = `Switchers};
       Head { targets = `Singles};
       Head { targets = `Couples};
-      Couples; Leaders; Followers;
+      Head { targets = `Trouples};
+      Switchers; Leaders; Followers; Couples; Trouples;
     ]
 
