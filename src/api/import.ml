@@ -193,12 +193,16 @@ class virtual importer (st : Db.State.t) = object(self)
       Lib.Ranking.Res.debug ~pp:(Lib.Target.print Lib.Dancer.print_compact) fmt r
     in
     match (r : _ Lib.Phase.any_ranking) with
+    | Any Switchs { switchs; } ->
+      Logs.debug ~src (fun k->k "Rankings:@\n%a" pp switchs)
     | Any Singles { leaders; follows; } ->
       Logs.debug ~src (fun k->
           k "Rankings:@\nLeaders:@\n%a@\n@\nFollowers:@\n%a"
             pp leaders pp follows)
     | Any Couples { couples; } ->
       Logs.debug ~src (fun k->k "Rankings:@\n%a" pp couples)
+    | Any Trouples { trouples; } ->
+      Logs.debug ~src (fun k->k "Rankings:@\n%a" pp trouples)
 
   method compute_ranking ~comp ~phase =
     Phase.Ranking.compute ~st ~comp ~phase
@@ -289,7 +293,9 @@ class virtual importer (st : Db.State.t) = object(self)
       | Some phase ->
         let ranking = Phase.Ranking.compute ~st ~comp ~phase in
         match ranking with
-        | Any Singles _ -> failwith "singles ranking for a finals is not allowed"
+        (* TODO: accept trouples rankings (and maybe others ?) *)
+        | Any Switchs _ | Any Singles _ | Any Trouples _
+          -> failwith "non-couple ranking for a finals is not allowed"
         | Any Couples { couples; } ->
           Some (Lib.Ranking.Res.ranking @@ dancer_ranking_res ~st couples)
     in

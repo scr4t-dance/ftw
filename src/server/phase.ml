@@ -1,31 +1,32 @@
-(*
+
 (* This file is free software, part of FTW. See file "LICENSE" for more information *)
 
+open! Html
 open! Syntax
-open! Dream_html
-open! Dream_html.HTML
 
 
 (* ADMIN panel *)
 (* ************************************************************************* *)
 
-let judge_link ~st judge =
-  let dancer = Db.Dancer.get ~st judge in
+let judge_link judge =
   a
-    [ path_attr href Paths.Page.dancer (Lib.Dancer.id dancer) ]
-    [ txt "%s %s" (Lib.Dancer.first_name dancer) (Lib.Dancer.last_name dancer)]
+    [ path_attr href Paths.Page.dancer (Lib.Dancer.id judge) ]
+    [ txt "%s %s" (Lib.Dancer.first_name judge) (Lib.Dancer.last_name judge)]
 
-let judge_list ~req:_ ~st l =
+let judge_list l =
   ul [class_ "list-group"] (
     List.map (fun judge ->
       li [class_ "list-group-item"] [
-        judge_link ~st judge
+        judge_link judge
       ]
       ) l
   )
 
-let judge_infos ~req ~st ~phase =
-  match Db.Judge.get ~st ~phase:(Lib.Phase.id phase) with
+let judge_infos ~phase panel =
+  match (panel : Lib.Dancer.t Lib.Judge.panel) with
+  | Switch _ -> [ txt "TODO: switch judges panel" ]
+  | Couples { head = _; couples = _; } -> [ txt "TODO: couples judges panel" ]
+  | Trouples { head = _; trouples = _; } -> [ txt "TODO: trouples judges panel" ]
   | Singles { head; leaders; followers; } ->
     [
       div [class_ "row"] [
@@ -34,7 +35,7 @@ let judge_infos ~req ~st ~phase =
         ];
         div [class_ "row"] [
           div [class_ "col-6"] [
-            judge_list ~req ~st (match head with Some h -> [h] | None -> []);
+            judge_list (match head with Some h -> [h] | None -> []);
           ]
         ]
       ];
@@ -43,27 +44,25 @@ let judge_infos ~req ~st ~phase =
           txt "Judge artefacts : %s" (Display.artefact_descr (Lib.Phase.judge_artefact_descr phase));
         ];
         div [class_ "row"] [
-          div [class_ "col-6"] [txt "Leaders"; judge_list ~req ~st leaders];
-          div [class_ "col-6"] [txt "Followers"; judge_list ~req ~st followers];
+          div [class_ "col-6"] [txt "Leaders"; judge_list leaders];
+          div [class_ "col-6"] [txt "Followers"; judge_list followers];
         ];
       ]
     ]
-  | Couples { head = _; couples = _; } ->
-    []
 
 
-let phase_infos ~req ~st ~phase =
+let phase_infos ~phase panel =
   div [class_ "row py-3 border-bottom"] (
     [ h5 [] [txt "Infos"] ] @
-    ( judge_infos ~req ~st ~phase ) @
+    ( judge_infos ~phase panel) @
     []
   )
 
-let heat_regen_form ~req ~st:_ ~phase =
+let heat_regen_form ~csrf_tag ~phase =
   form
     [path_attr Hx.post Paths.Htmx.phase_regen (Lib.Phase.id phase); Hx.swap "none"; ]
     [
-      csrf_tag req;
+      csrf_tag;
       div [class_ "row py-3 border-top"] [
         div [class_ "col-2"] [txt "Early dancers"];
         div [class_ "col-2"] [input [type_ "number"; class_ "form-control"; name "early_n"; value "0"]];
@@ -91,55 +90,34 @@ let dancer_list_parser s =
       |> List.map int_of_string)
   with Failure _ -> Error "not an int"
 
-let heat_regen_form_validator =
-  let open Form in
-  let* min = required (int ~min:0) "min" in
-  let+ early_n = required ~default:0 (int ~min:0) "early_n"
-  and+ early_d = required dancer_list_parser "early"
-  and+ late_n = required ~default:0 (int ~min:0) "late_n"
-  and+ late_d = required dancer_list_parser "late"
-  and+ max = required (int ~min) "max"
+
+let heat_regen_htmx : Endpoint.t =
+  let form =
+    let open Form in
+    let* min = required (int ~min:0) "min" in
+    let+ early_n = required ~default:0 (int ~min:0) "early_n"
+    and+ early_d = required dancer_list_parser "early"
+    and+ late_n = required ~default:0 (int ~min:0) "late_n"
+    and+ late_d = required dancer_list_parser "late"
+    and+ max = required (int ~min) "max"
+    in
+    (min, max, (early_n, early_d), (late_n, late_d))
   in
-  (min, max, (early_n, early_d), (late_n, late_d))
+  Endpoint.htmx_post ()
+    ~path:Paths.Htmx.phase_regen
+    ~render:(fun () -> [])
+    ~query:(fun ~render ?user req st phase_id ->
+        let%lwt form_result = Endpoint.form_parse ~form req in
+        render @@
+        let* (min, max, early, late) = form_result in
+        let* phase = Api.Phase.get ~st ?user phase_id in
+        let* comp = Api.Competition.get ~st ?user (Lib.Phase.competition phase) in
+        let* ev = Api.Event.get ~st ?user (Lib.Competition.event comp) in
+        let* () = Api.Heat.regen ~st ?user ~ev ~comp ~phase (min, max, early, late) in
+        ok @@ `Trigger "PhaseViewUpdate"
+      )
 
-let heat_regen_htmx req phase_id =
-  match%lwt Dream.form req with
-  | `Ok form_result ->
-    begin match Form.validate heat_regen_form_validator form_result with
-    | Error errs ->
-      List.iter (fun (field, msg) ->
-          Logs.err (fun k->k "Error while decoding form field %s: %s" field msg)
-        ) errs;
-      assert false (* internal error, or incorrect api usage from external source *)
-    | Ok (min, max, early, late) ->
-      let$ st = State.get req in
-      let phase = Db.Phase.get ~st phase_id in
-      let comp = Db.Competition.get ~st (Lib.Phase.competition phase) in
-      let ev = Db.Event.get ~st (Lib.Competition.event comp) in
-      let$ () = Htmx.ret' ~req ~st ~perms:[Edit_phase {ev;comp;phase}] in
-      let heat = Db.Heat.get ~st ~phase:(Lib.Phase.id phase) in
-      begin match Lib.Competition.kind comp, Lib.Phase.round phase with
-        | Jack_and_Jill, _ ->
-          let forbidden_pairs = Db.Forbidden.get ~st ~event:(Lib.Event.id ev) in
-          Db.Heat.regen_singles ~tries:1000 ~st ~phase:(Lib.Phase.id phase) ~forbidden_pairs ~min ~max ~early ~late heat;
-          `Trigger "PhaseViewUpdate"
-        | High_low _, Prelims ->
-          let forbidden_pairs = Db.Forbidden.get ~st ~event:(Lib.Event.id ev) in
-          Db.Heat.regen_singles ~tries:1000 ~st ~phase:(Lib.Phase.id phase) ~forbidden_pairs ~min ~max ~early ~late heat;
-          `Trigger "PhaseViewUpdate"
-        | High_low _, _ ->
-          Db.Heat.regen_couples ~tries:1000 ~st ~phase:(Lib.Phase.id phase) ~min ~max ~early ~late heat;
-          `Trigger "PhaseViewUpdate"
-        | Strictly, _ ->
-          Db.Heat.regen_couples ~tries:100 ~st ~phase:(Lib.Phase.id phase) ~min ~max ~early ~late heat;
-          `Trigger "PhaseViewUpdate"
-        | _ ->
-          assert false
-      end
-    end
-  | _ -> assert false
-
-let one_heat_pairing_form ~req:_ ~st ~bib_map i (heat : Lib.Heat.one) =
+let one_heat_pairing_form_regular ~dancer_map ~bib_map i (heat : Lib.Heat.regular) =
   match heat.leaders, heat.followers, heat.couples with
   | [], [], [] -> null []
   | leaders, followers, _ ->
@@ -152,7 +130,7 @@ let one_heat_pairing_form ~req:_ ~st ~bib_map i (heat : Lib.Heat.one) =
       let leader_options =
         List.map (fun couple_target ->
           let leader_id = Lib.Target.With_id.target couple_target |> Lib.Target.Couple.leader in
-          let leader = Db.Dancer.get ~st leader_id in
+          let leader = Lib.Id.Map.find leader_id dancer_map in
           let bib = Option.get @@ Db.Bib.TMap.find_opt (Lib.Target.(Any (Single { target = leader_id; role = Leader }))) bib_map in
           bib, leader_id, leader
           ) heat.couples
@@ -166,7 +144,7 @@ let one_heat_pairing_form ~req:_ ~st ~bib_map i (heat : Lib.Heat.one) =
         List.map (fun follower_target ->
           let follower_target_id = Lib.Target.With_id.id follower_target in
           let follower_target = Lib.Target.With_id.target follower_target in
-          let follower = Db.Dancer.get ~st (Lib.Target.Single.dancer follower_target) in
+          let follower = Lib.Id.Map.find (Lib.Target.Single.dancer follower_target) dancer_map in
           let bib = Option.get @@ Db.Bib.TMap.find_opt (Lib.Target.Any follower_target) bib_map in
           bib, follower_target_id, follower
         ) followers
@@ -186,7 +164,7 @@ let one_heat_pairing_form ~req:_ ~st ~bib_map i (heat : Lib.Heat.one) =
       let follow_options =
         List.map (fun couple_target ->
           let follower_id = Lib.Target.With_id.target couple_target |> Lib.Target.Couple.follower in
-          let follower = Db.Dancer.get ~st follower_id in
+          let follower = Lib.Id.Map.find follower_id dancer_map in
           let bib = Option.get @@ Db.Bib.TMap.find_opt (Lib.Target.(Any (Single { target = follower_id; role = Follower }))) bib_map in
           bib, follower_id, follower
           ) heat.couples
@@ -200,7 +178,7 @@ let one_heat_pairing_form ~req:_ ~st ~bib_map i (heat : Lib.Heat.one) =
         List.map (fun leader_target ->
           let leader_target_id = Lib.Target.With_id.id leader_target in
           let leader_target = Lib.Target.With_id.target leader_target in
-          let leader = Db.Dancer.get ~st (Lib.Target.Single.dancer leader_target) in
+          let leader = Lib.Id.Map.find (Lib.Target.Single.dancer leader_target) dancer_map in
           let bib = Option.get @@ Db.Bib.TMap.find_opt (Lib.Target.Any leader_target) bib_map in
           bib, leader_target_id, leader
         ) leaders
@@ -221,7 +199,7 @@ let one_heat_pairing_form ~req:_ ~st ~bib_map i (heat : Lib.Heat.one) =
         List.map (fun follower_target ->
           let follow_target_id = Lib.Target.With_id.id follower_target in
           let follower_target = Lib.Target.With_id.target follower_target in
-          let follower = Db.Dancer.get ~st (Lib.Target.Single.dancer follower_target) in
+          let follower = Lib.Id.Map.find (Lib.Target.Single.dancer follower_target) dancer_map in
           let bib = Option.get @@ Db.Bib.TMap.find_opt (Lib.Target.Any follower_target) bib_map in
           bib, follow_target_id, follower
           ) followers
@@ -235,7 +213,7 @@ let one_heat_pairing_form ~req:_ ~st ~bib_map i (heat : Lib.Heat.one) =
         List.map (fun leader_target ->
           let leader_target_id = Lib.Target.With_id.id leader_target in
           let leader_target = Lib.Target.With_id.target leader_target in
-          let leader = Db.Dancer.get ~st (Lib.Target.Single.dancer leader_target) in
+          let leader = Lib.Id.Map.find (Lib.Target.Single.dancer leader_target) dancer_map in
           let bib = Option.get @@ Db.Bib.TMap.find_opt (Lib.Target.Any leader_target) bib_map in
           bib, leader_target_id, leader
         ) leaders
@@ -244,7 +222,7 @@ let one_heat_pairing_form ~req:_ ~st ~bib_map i (heat : Lib.Heat.one) =
           tr [] [
             td [] [txt "#%d - %s %s" bib (Lib.Dancer.first_name leader) (Lib.Dancer.last_name leader)];
             td [] [
-              select 
+              select
                [class_ "form-select"; name "pair-%d-%d" leader_target_id i;]
                (option [value "0"] "--" :: follow_options)
             ];
@@ -253,160 +231,168 @@ let one_heat_pairing_form ~req:_ ~st ~bib_map i (heat : Lib.Heat.one) =
       ]
     end
 
-let heat_pairing_form ~req ~st ~comp ~phase =
-  let Regular heats = Db.Heat.get ~st ~phase:(Lib.Phase.id phase) in
-  let bib_map = Db.Bib.get_map ~st ~comp in
-  form
-    [path_attr Hx.post Paths.Htmx.phase_pairing (Lib.Phase.id phase); Hx.swap "none"; ]
-    (
-      csrf_tag req ::
-      List.mapi (one_heat_pairing_form ~req ~st ~bib_map) (heats.unallocated :: Array.to_list heats.heats)
-      @ [
-        div [class_ "row m-3 py-2"] [button [class_ "btn btn-primary"; type_ "submit"] [txt "Save pairings"]]
-      ]
-    )
-
-let extract_target_single_dancer_id ~st target_id =
-  match Db.Heat.get_one ~st target_id with
-  | Any Single { target; role = _; } -> target
-  | _ -> assert false
-
-let heat_pair_htmx req phase_id =
-  match%lwt Dream.form req with
-  | `Ok form_results ->
-    let$ st = State.get req in
-    let phase = Db.Phase.get ~st phase_id in
-    let comp = Db.Competition.get ~st (Lib.Phase.competition phase) in
-    let ev = Db.Event.get ~st (Lib.Competition.event comp) in
-    let$ () = Htmx.ret' ~req ~st ~perms:[Edit_phase {ev;comp;phase}] in
-    List.iter (fun (form_field, form_value) ->
-      match String.split_on_char '-' form_field with
-      | ["pair"; leader_target_id; heat] ->
-        let heat = int_of_string heat in
-        let leader_target_id = int_of_string leader_target_id in
-        let follow_target_id = int_of_string form_value in
-        if follow_target_id = 0 then ()
-        else begin
-          Logs.debug (fun k->k "Pairing %d - %d" leader_target_id follow_target_id);
-          let leader = extract_target_single_dancer_id ~st leader_target_id in
-          let follower = extract_target_single_dancer_id ~st follow_target_id in
-          Db.Heat.delete_one ~st leader_target_id;
-          Db.Heat.delete_one ~st follow_target_id;
-          let _ =
-            Db.Heat.add_couple
-              ~st ~phase:(Lib.Phase.id phase)
-              ~heat ~leader ~follower
-          in
-          ()
-        end
-      | ["leader"; leader_target_id; heat] ->
-        let heat = int_of_string heat in
-        let leader_target_id = int_of_string leader_target_id in
-        let follower = int_of_string form_value in
-        if follower = 0 then ()
-        else begin
-          let leader = extract_target_single_dancer_id ~st leader_target_id in
-          Db.Heat.delete_one ~st leader_target_id;
-          let _ =
-            Db.Heat.add_couple
-              ~st ~phase:(Lib.Phase.id phase)
-              ~heat ~leader ~follower
-          in
-          ()
-        end
-      | ["follower"; follower_target_id; heat] ->
-        let heat = int_of_string heat in
-        let follower_target_id = int_of_string follower_target_id in
-        let leader = int_of_string form_value in
-        if leader = 0 then ()
-        else begin
-          let follower = extract_target_single_dancer_id ~st follower_target_id in
-          Db.Heat.delete_one ~st follower_target_id;
-          let _ =
-            Db.Heat.add_couple
-              ~st ~phase:(Lib.Phase.id phase)
-              ~heat ~leader ~follower
-          in
-          ()
-        end
-      | _ -> ()
-      ) form_results;
-    `Refresh
-  | _ -> assert false
-
-
-
-let phase_start_htmx req phase_id =
-  let$ st = State.get req in
-  let phase = Db.Phase.get ~st phase_id in
-  let comp = Db.Competition.get ~st (Lib.Phase.competition phase) in
-  let ev = Db.Event.get ~st (Lib.Competition.event comp) in
-  let$ () = Htmx.ret' ~req ~st ~perms:[Edit_phase {ev;comp;phase}] in
-  let heat = Db.Heat.get ~st ~phase:phase_id in
+let heat_pairing_form ~csrf_tag ~phase ~dancer_map ~bib_map (heat : Lib.Heat.t) =
   match heat with
-  | Regular { unallocated = { leaders = _ :: _ ; _ }; _ }
-  | Regular { unallocated = { followers = _ :: _ ; _ }; _ }
-  | Regular { unallocated = { couples = _ :: _ ; _ }; _ } ->
-    assert false (* TODO: return an error *)
-  | _ -> 
-    let phase = Lib.Phase.Private.with_status Progress phase in
-    Db.Phase.update ~st phase;
-    `Refresh
+  | Regular heats ->
+    form
+      [path_attr Hx.post Paths.Htmx.phase_pairing (Lib.Phase.id phase); Hx.swap "none"; ]
+      (
+        csrf_tag ::
+        List.mapi (one_heat_pairing_form_regular ~bib_map ~dancer_map) (heats.unallocated :: Array.to_list heats.heats)
+        @ [
+          div [class_ "row m-3 py-2"] [button [class_ "btn btn-primary"; type_ "submit"] [txt "Save pairings"]]
+        ]
+      )
+  | _ -> null []
 
-let phase_score_htmx req phase_id =
-  let$ st = State.get req in
-  let phase = Db.Phase.get ~st phase_id in
-  let comp = Db.Competition.get ~st (Lib.Phase.competition phase) in
-  let ev = Db.Event.get ~st (Lib.Competition.event comp) in
-  let$ () = Htmx.ret' ~req ~st ~perms:[Edit_phase {ev;comp;phase}] in
-  let phase = Lib.Phase.Private.with_status Scoring phase in
-  Db.Phase.update ~st phase;
-  `Refresh
+let extract_target_single_dancer_id ~st ?user ~ev ~comp ~phase target_id =
+  let* target = Api.Heat.get_one ~st ?user ~ev ~comp ~phase target_id in
+  match target with
+  | Any Single { target; role = _; } -> ok target
+  | _ -> assert false (* TODO: proper error *)
 
-let phase_finish_htmx req phase_id =
-  let$ st = State.get req in
-  let phase = Db.Phase.get ~st phase_id in
-  let comp = Db.Competition.get ~st (Lib.Phase.competition phase) in
-  let ev = Db.Event.get ~st (Lib.Competition.event comp) in
-  let$ () = Htmx.ret' ~req ~st ~perms:[Edit_comp {ev;comp}] in
-  match Lib.Phase.round phase with
-  | Finals -> assert false
-  | _ ->
-    let next_round, n = Lib.Competition.next_round comp (Some (Lib.Phase.round phase)) in
-    let next_phase = Option.get @@ Db.Competition.round ~st comp next_round in
-    let ranking = Db.Phase.ranking ~st ~phase in
-    begin match Db.Phase.targets_in_range ranking (Lib.Rank.mk 1) (Lib.Rank.mk n) with
-    | None -> assert false
-    | Some promoted_target_ids ->
-      let promoted_targets = List.map (Db.Heat.get_one ~st) promoted_target_ids in
-      let _ = Db.Heat.init ~st ~phase:next_phase promoted_targets in
-      let next_phase = Lib.Phase.Private.with_status Setup next_phase in
-      let phase = Lib.Phase.Private.with_status Finished phase in
-      Db.Phase.update ~st next_phase;
-      Db.Phase.update ~st phase;
-      (* TODO: redirect toward the new pahse webpage *)
-      `Refresh
-    end
+let heat_pair_htmx : Endpoint.t =
+  Endpoint.htmx_post ()
+    ~path:Paths.Htmx.phase_pairing
+    ~render:(fun () -> [])
+    ~query:(fun ~render ?user req st phase_id ->
+        let%lwt form_results = Endpoint.get_form_data req in
+        render @@
+        let* form_results in
+        let* phase = Api.Phase.get ~st ?user phase_id in
+        let* comp = Api.Competition.get ~st ?user (Lib.Phase.competition phase) in
+        let* ev = Api.Event.get ~st ?user (Lib.Competition.event comp) in
+        let* _l =
+          Result.List.all @@ List.map (fun (form_field, form_value) ->
+              match String.split_on_char '-' form_field with
+              | ["pair"; leader_target_id; heat] ->
+                let heat = int_of_string heat in
+                let leader_target_id = int_of_string leader_target_id in
+                let follow_target_id = int_of_string form_value in
+                if follow_target_id = 0 then ok ()
+                else begin
+                  Logs.debug (fun k->k "Pairing %d - %d" leader_target_id follow_target_id);
+                  let* leader = extract_target_single_dancer_id ~st ?user ~ev ~comp ~phase leader_target_id in
+                  let* follower = extract_target_single_dancer_id ~st ?user ~ev ~comp ~phase follow_target_id in
+                  let* () = Api.Heat.delete_one ~st ?user ~ev ~comp ~phase leader_target_id in
+                  let* () = Api.Heat.delete_one ~st ?user ~ev ~comp ~phase follow_target_id in
+                  let* () = Api.Heat.add_couple ~st ?user ~ev ~comp ~phase ~heat ~leader ~follower () in
+                  ok ()
+                end
+              | ["leader"; leader_target_id; heat] ->
+                let heat = int_of_string heat in
+                let leader_target_id = int_of_string leader_target_id in
+                let follower = int_of_string form_value in
+                if follower = 0 then ok ()
+                else begin
+                  let* leader = extract_target_single_dancer_id ~st ?user ~ev ~comp ~phase leader_target_id in
+                  let* () = Api.Heat.delete_one ~st ?user ~ev ~comp ~phase leader_target_id in
+                  let* () = Api.Heat.add_couple ~st ?user ~ev ~comp ~phase ~heat ~leader ~follower () in
+                  ok ()
+                end
+              | ["follower"; follower_target_id; heat] ->
+                let heat = int_of_string heat in
+                let follower_target_id = int_of_string follower_target_id in
+                let leader = int_of_string form_value in
+                if leader = 0 then ok ()
+                else begin
+                  let* follower = extract_target_single_dancer_id ~st ?user ~ev ~comp ~phase follower_target_id in
+                  let* () = Api.Heat.delete_one ~st ?user ~ev ~comp ~phase follower_target_id in
+                  let* () = Api.Heat.add_couple ~st ?user ~ev ~comp ~phase ~heat ~leader ~follower () in
+                  ok ()
+                end
+              | _ -> err @@ Lib.Error.Internal (msg "TODO")
+            ) form_results
+        in
+        ok @@ `Refresh (Lwt.return ())
+      )
 
 
-let admin_panel_setup ~req ~st ~ev:_ ~comp:_ ~phase =
+let phase_start_htmx : Endpoint.t =
+  Endpoint.htmx_get ()
+    ~path:Paths.Htmx.phase_start
+    ~render:(fun () -> [])
+    ~query:(fun ~render ?user _req st phase_id ->
+        render @@
+        let* phase = Api.Phase.get ~st ?user phase_id in
+        let* comp = Api.Competition.get ~st ?user (Lib.Phase.competition phase) in
+        let* ev = Api.Event.get ~st ?user (Lib.Competition.event comp) in
+        match Lib.Phase.status phase with
+        | Setup ->
+          let phase = Lib.Phase.with_status Progress phase in
+          let* () = Api.Phase.update ~st ?user ~ev ~comp phase in
+          ok @@ `Refresh (Lwt.return ())
+        | _ -> err @@ Lib.Error.Internal (msg "TODO")
+      )
+
+let phase_score_htmx : Endpoint.t =
+  Endpoint.htmx_get ()
+    ~path:Paths.Htmx.phase_scoring
+    ~render:(fun () -> [])
+    ~query:(fun ~render ?user _req st phase_id ->
+        render @@
+        let* phase = Api.Phase.get ~st ?user phase_id in
+        let* comp = Api.Competition.get ~st ?user (Lib.Phase.competition phase) in
+        let* ev = Api.Event.get ~st ?user (Lib.Competition.event comp) in
+        match Lib.Phase.status phase with
+        | Progress ->
+          let phase = Lib.Phase.with_status Scoring phase in
+          let* () = Api.Phase.update ~st ?user ~ev ~comp phase in
+          ok @@ `Refresh (Lwt.return ())
+        | _ -> err @@ Lib.Error.Internal (msg "TODO")
+      )
+
+let phase_finish_htmx : Endpoint.t =
+  Endpoint.htmx_get ()
+    ~path:Paths.Htmx.phase_finish
+    ~render:(fun () -> [])
+    ~query:(fun ~render ?user _req st phase_id ->
+        render @@
+        let* phase = Api.Phase.get ~st ?user phase_id in
+        let* comp = Api.Competition.get ~st ?user (Lib.Phase.competition phase) in
+        let* ev = Api.Event.get ~st ?user (Lib.Competition.event comp) in
+        match Lib.Phase.round phase with
+        | Finals -> assert false (* TODO: do something *)
+        | _ ->
+          let next_round, n = Lib.Competition.next_round comp (Some (Lib.Phase.round phase)) in
+          let* next_phase_opt = Api.Competition.round ~st ?user ~ev ~comp next_round in
+          let next_phase = Option.get next_phase_opt in
+          let ranking = Api.Phase.Ranking.compute ~st:(Api.State.db st) ~comp ~phase in
+          begin match Api.Phase.Ranking.targets_in_range ranking (Lib.Rank.mk 1) (Lib.Rank.mk n) with
+            | None -> assert false
+            | Some promoted_target_ids ->
+              let* promoted_targets =
+                List.map (Api.Heat.get_one ~st ?user ~ev ~comp ~phase) promoted_target_ids
+                |> Result.List.all
+              in
+              let* () = Api.Heat.init ~st ?user ~ev ~comp ~phase:next_phase promoted_targets in
+              let next_phase = Lib.Phase.with_status Setup next_phase in
+              let phase = Lib.Phase.with_status Finished phase in
+              let* () = Api.Phase.update ~st ?user ~ev ~comp next_phase in
+              let* () = Api.Phase.update ~st ?user ~ev ~comp phase in
+              (* TODO: redirect toward the new pahse webpage *)
+              ok @@ `Refresh (Lwt.return ())
+          end)
+
+let admin_panel_setup ~csrf_tag ~phase panel =
   [
-    phase_infos ~req ~st ~phase;
-    heat_regen_form ~req ~st ~phase;
+    phase_infos ~phase panel;
+    heat_regen_form ~csrf_tag ~phase;
     button
       [ class_ "btn btn-success"; path_attr Hx.get Paths.Htmx.phase_start (Lib.Phase.id phase);
         Hx.confirm "Ready ?" ]
       [ txt "Start Heats !" ];
   ]
 
-let admin_panel_progress ~req ~st ~ev:_ ~comp ~phase =
+let admin_panel_progress ~csrf_tag ~comp ~phase ~dancer_map ~bib_map panel heats =
   [
-    phase_infos ~req ~st ~phase;
+    phase_infos ~phase panel;
     (match Lib.Competition.kind comp, Lib.Phase.round phase with
-      | Jack_and_Jill, Finals
-      | High_low _, Prelims ->
-        heat_pairing_form ~req ~st ~comp ~phase
-      | _ -> null []
+     | Switch_JJ, Finals
+     | Jack_and_Jill, Finals
+     | High_low _, Prelims ->
+       heat_pairing_form ~csrf_tag ~phase ~dancer_map ~bib_map heats
+     | _ -> null []
     );
     div [class_ "row"] [
         button
@@ -416,68 +402,90 @@ let admin_panel_progress ~req ~st ~ev:_ ~comp ~phase =
     ];
   ]
 
-let admin_panel_scoring ~req ~st ~ev:_ ~comp:_ ~phase =
+let admin_panel_scoring ~phase panel =
   [
-    phase_infos ~req ~st ~phase;
+    phase_infos ~phase panel;
     button
       [ class_ "btn btn-success"; path_attr Hx.get Paths.Htmx.phase_finish (Lib.Phase.id phase);
         Hx.confirm "Sure ?" ]
       [ txt "Finish phase" ];
   ]
 
-let admin_panel ~req ~st ~ev ~comp ~phase =
-  if User.check_perms ~req ~st [Edit_phase {ev;comp;phase}] then
-   div [class_ "row border border-2 rounded mx-3 my-3 p-2 d-print-none"] (
-      h4 [] [txt "Admin panel"] ::
-      (match Lib.Phase.status phase with
-      | Inactive -> []
-      | Setup -> admin_panel_setup ~req ~st ~ev ~comp ~phase
-      | Progress -> admin_panel_progress ~req ~st ~ev ~comp ~phase
-      | Scoring -> admin_panel_scoring ~req ~st ~ev ~comp ~phase
-      | Finished -> []
-      )
-   )
-  else
-    null []
+let admin_panel status =
+  div [class_ "row border border-2 rounded mx-3 my-3 p-2 d-print-none"] (
+    h4 [] [txt "Admin panel"] ::
+    (match status with
+     | `Inactive -> []
+     | `Setup (csrf_tag, phase, panel) ->
+       admin_panel_setup ~csrf_tag ~phase panel
+     | `Progress (csrf_tag, comp, phase, dancer_map, bib_map, panel, heats) ->
+       admin_panel_progress ~csrf_tag ~comp ~phase ~dancer_map ~bib_map panel heats
+     | `Scoring (phase, panel) ->
+       admin_panel_scoring ~phase panel
+     | `Finished -> []
+    )
+  )
 
 
 (* Main page *)
 (* ************************************************************************* *)
 
-let page req phase_id =
-  let$ st = State.get req in
-  let phase = Db.Phase.get ~st phase_id in
-  let comp = Db.Competition.get ~st (Lib.Phase.competition phase) in
-  let ev = Db.Event.get ~st (Lib.Competition.event comp) in
-  let$ () =
-    Page.mk' ~req ~st
-      ~root:(Event [Event {ev}; Comp {comp;}; Phase {phase}])
-      ~title:"Phase" ~perms:[View_phase {ev;comp;phase}]
-  in
-  [
-    admin_panel ~req ~st ~ev ~comp ~phase;
-    div [class_ "row"] [
-      div
-        [ path_attr Hx.get Paths.Htmx.phase_view (Lib.Phase.id phase);
-          Hx.swap "innerHTML"; Hx.trigger "intersect, PhaseViewUpdate from:body";]
+let page : Endpoint.t =
+  Endpoint.get ()
+    ~path:Paths.Page.phase ~root:(Event [])
+    ~render:(fun (phase, status) ->
         [
-          div [class_ "spinnner spinner-border"; role `status] [
-            span [class_ "visually-hidden"] [txt "Loading..."]
+          admin_panel status;
+          div [class_ "row"] [
+            div
+              [ path_attr Hx.get Paths.Htmx.phase_view (Lib.Phase.id phase);
+                Hx.swap "innerHTML"; Hx.trigger "intersect, PhaseViewUpdate from:body";]
+              [
+                div [class_ "spinnner spinner-border"; role `status] [
+                  span [class_ "visually-hidden"] [txt "Loading..."]
+                ]
+              ]
           ]
         ]
-    ]
-  ]
+      )
+    ~query:(fun ~render ?user req st phase_id ->
+        render @@
+        let* phase = Api.Phase.get ~st ?user phase_id in
+        let* comp = Api.Competition.get ~st ?user (Lib.Phase.competition phase) in
+        let* ev = Api.Event.get ~st ?user (Lib.Competition.event comp) in
+        let* panel =
+          let* panel = Api.Panel.get ~st ?user ~ev ~comp phase in
+          let@? () = __POS__ %> msg "Fetching judge panel members" in
+          ok @@ Lib.Judge.map panel ~f:(fun dancer_id ->
+              unwrap @@ Api.Dancer.get ~st ?user dancer_id)
+        in
+        let* status =
+          match Lib.Phase.status phase with
+          | Inactive -> ok @@ `Inactive
+          | Setup -> ok @@ `Setup (csrf_tag req, phase, panel)
+          | Progress ->
+            let* dancer_map = Api.Dancer.map ~st ?user () in
+            let* bib_map = Api.Bib.get_map ~st ?user ~ev comp in
+            let* heats = Api.Heat.get ~st ?user ~ev ~comp phase in
+            ok @@ `Progress (csrf_tag req, comp, phase, dancer_map, bib_map, panel, heats)
+          | Scoring -> ok @@ `Scoring (phase, panel)
+          | Finished -> ok `Finished
+        in
+        ok @@ Endpoint.Page { title = "Phase"; body = (phase, status); }
+      )
+
+
 
 
 (* Htmx view *)
 (* ************************************************************************* *)
 
-let heat_table_singles ~req:_ ~st ~bib_map ~role ~passages targets =
+let heat_table_singles ~dancer_map ~bib_map ~role ~passages targets =
   let dancers =
     List.map (fun target_with_id ->
       let target = Lib.Target.With_id.target target_with_id in
       let Lib.Target.Single { target = dancer_id; role = _; } = target in
-      let dancer = Db.Dancer.get ~st dancer_id in
+      let dancer = Lib.Id.Map.find dancer_id dancer_map in
       let bib_opt = Db.Bib.TMap.find_opt (Lib.Target.Any target) bib_map in
       let passage : Lib.Heat.passage_kind =
         try Lib.Id.Map.find dancer_id passages
@@ -488,7 +496,7 @@ let heat_table_singles ~req:_ ~st ~bib_map ~role ~passages targets =
     |> List.sort (fun (b, _, _) (b', _, _) -> CCOrd.option Lib.Id.compare b b')
   in
   div [class_ "col-6"] [
-    h5 [] [txt "%s" (match (role : Lib.Role.t) with Leader -> "Leader" | Follower -> "Follower")];
+    h5 [] [txt "%s" (match (role : Lib.Role.t) with Leader -> "Leader" | Follower -> "Follower" | Switch -> "Switch")];
     table [class_ "table table-hover"] (
       thead [] [
         tr [] [
@@ -520,7 +528,7 @@ let heat_table_singles ~req:_ ~st ~bib_map ~role ~passages targets =
     );
   ]
 
-let heat_table_couples ~req:_ ~st ~bib_map targets =
+let heat_table_couples ~dancer_map ~bib_map targets =
   let couples =
     List.map (fun target_with_id ->
       let target = Lib.Target.With_id.target target_with_id in
@@ -536,8 +544,8 @@ let heat_table_couples ~req:_ ~st ~bib_map targets =
           bib_opt, bib_opt
         in
 
-      let leader = Db.Dancer.get ~st leader in
-      let follower = Db.Dancer.get ~st follower in
+      let leader = Lib.Id.Map.find leader dancer_map in
+      let follower = Lib.Id.Map.find follower dancer_map in
       leader_bib_opt, leader, follower_bib_opt, follower
     ) targets
     |> List.sort (fun (b, _, _, _) (b', _, _, _) -> CCOrd.option Lib.Id.compare b b')
@@ -574,96 +582,237 @@ let heat_table_couples ~req:_ ~st ~bib_map targets =
     );
   ]
 
+let heat_table_trouples ~dancer_map ~bib_map targets =
+  let trouples =
+    List.map (fun target_with_id ->
+      let target = Lib.Target.With_id.target target_with_id in
+      let Lib.Target.Trouple { target1; target2; target3; } = target in
 
-let one_heat_view ~req ~st ~bib_map ~i (heat : Lib.Heat.one) =
+      let target1_bib_opt, target2_bib_opt, target3_bib_opt =
+        match Db.Bib.TMap.find_opt (Any target) bib_map with
+        | None ->
+          let target1_bib_opt = Db.Bib.TMap.find_opt (Lib.Target.Any (Single { target = target1; role = Switch; })) bib_map in
+          let target2_bib_opt = Db.Bib.TMap.find_opt (Lib.Target.Any (Single { target = target2; role = Switch; })) bib_map in
+          let target3_bib_opt = Db.Bib.TMap.find_opt (Lib.Target.Any (Single { target = target3; role = Switch; })) bib_map in
+          target1_bib_opt, target2_bib_opt, target3_bib_opt
+        | Some _bib as bib_opt ->
+          bib_opt, bib_opt, bib_opt
+        in
+
+      let target1 = Lib.Id.Map.find target1 dancer_map in
+      let target2 = Lib.Id.Map.find target2 dancer_map in
+      let target3 = Lib.Id.Map.find target3 dancer_map in
+      target1_bib_opt, target1, 
+      target2_bib_opt, target2, 
+      target3_bib_opt, target3
+    ) targets
+    |> List.sort (fun (b, _, _, _, _, _) (b', _, _, _, _, _) -> CCOrd.option Lib.Id.compare b b')
+  in
+  div [class_ "col-12"] [
+    h5 [] [txt "Trouples"];
+    table [class_ "table table-hover"] (
+      thead [] [
+        tr [] [
+          th [] [txt "#"];
+          th [] [txt "Dancer 1"];
+          th [] [txt "#"];
+          th [] [txt "Dancer 2"];
+          th [] [txt "#"];
+          th [] [txt "Dancer 3"];
+        ];
+      ] ::
+      (List.map (fun (target1_bib_opt, target1, target2_bib_opt, target2, target3_bib_opt, target3) ->
+        match target1_bib_opt, target2_bib_opt, target3_bib_opt with
+        | Some bib1, Some bib2, Some bib3 ->
+          tr [] [
+            td [] [txt "#%d" bib1];
+            td [] [txt "%s %s" (Lib.Dancer.first_name target1) (Lib.Dancer.last_name target1)];
+            td [] [txt "#%d" bib2];
+            td [] [txt "%s %s" (Lib.Dancer.first_name target2) (Lib.Dancer.last_name target2)];
+            td [] [txt "#%d" bib3];
+            td [] [txt "%s %s" (Lib.Dancer.first_name target3) (Lib.Dancer.last_name target3)];
+          ]
+        | _ ->
+          tr [] [
+            td
+              [colspan 6; class_ "text-danger"]
+              [txt "Missing bib for %s %s & %s %s & %s %s"
+                (Lib.Dancer.first_name target1) (Lib.Dancer.last_name target1)
+                (Lib.Dancer.first_name target2) (Lib.Dancer.last_name target2)
+                (Lib.Dancer.first_name target3) (Lib.Dancer.last_name target3)
+              ]
+          ]
+        ) trouples)
+    );
+  ]
+
+let switch_heat_view ~dancer_map ~bib_map ~i (heat : Lib.Heat.switch) =
+  match heat.dancers, heat.couples with
+  | [], [] -> null []
+  | _ ->
+    div [class_ "row py-3 border-bottom"] [
+      (if i = 0 then
+         h4
+           [class_ "text-center text-danger"]
+           [Dream_html.HTML.i [class_ "bi bi-exclamation-circle-fill"] []; txt "Unallocated"]
+       else
+         h4 [] [txt "Heat %d" i]
+      );
+
+      (match Lib.Misc.Lists.alternate heat.dancers with
+       | _, _, Some _ ->
+         assert (i = 0);
+         div [class_ "row"] [
+           heat_table_singles ~dancer_map ~bib_map ~passages:heat.passages ~role:Switch heat.dancers;
+         ]
+       | [], [], None -> null []
+       | left, right, None ->
+         div [class_ "row"] [
+           heat_table_singles ~dancer_map ~bib_map ~passages:heat.passages ~role:Switch left;
+           heat_table_singles ~dancer_map ~bib_map ~passages:heat.passages ~role:Switch right;
+         ]);
+
+      (match heat.couples with
+       | [] -> null []
+       | _ ->
+         div [class_ "row"] [
+           heat_table_couples ~dancer_map ~bib_map heat.couples;
+         ]
+      );
+
+      (if Lib.Id.Map.exists (fun _ passage ->
+           match (passage : Lib.Heat.passage_kind) with
+           | Multiple { nth } when nth <= 1 -> true | _ -> false) heat.passages then
+         p [] [txt "* : dancers that will dance again in a later pool /\
+                    danseurs qui dansent à nouveau dans une future poule"]
+       else null []);
+    ]
+
+let regular_heat_view ~dancer_map ~bib_map ~i (heat : Lib.Heat.regular) =
   match heat.leaders, heat.followers, heat.couples with
   | [], [], [] -> null []
   | _ ->
     div [class_ "row py-3 border-bottom"] [
       (if i = 0 then
-        h4
-          [class_ "text-center text-danger"]
-          [Dream_html.HTML.i [class_ "bi bi-exclamation-circle-fill"] []; txt "Unallocated"]
-      else
-        h4 [] [txt "Heat %d" i]
+         h4
+           [class_ "text-center text-danger"]
+           [Dream_html.HTML.i [class_ "bi bi-exclamation-circle-fill"] []; txt "Unallocated"]
+       else
+         h4 [] [txt "Heat %d" i]
       );
 
       (match heat.leaders, heat.followers with
-      | [], [] -> null []
-      | _, _ ->
-        div [class_ "row"] [
-          heat_table_singles ~req ~st ~bib_map ~passages:heat.passages ~role:Leader heat.leaders;
-          heat_table_singles ~req ~st ~bib_map ~passages:heat.passages ~role:Follower heat.followers;
-        ]);
+       | [], [] -> null []
+       | _, _ ->
+         div [class_ "row"] [
+           heat_table_singles ~dancer_map ~bib_map ~passages:heat.passages ~role:Leader heat.leaders;
+           heat_table_singles ~dancer_map ~bib_map ~passages:heat.passages ~role:Follower heat.followers;
+         ]);
 
       (match heat.couples with 
-        | [] -> null []
-        | _ ->
-          div [class_ "row"] [
-            heat_table_couples ~req ~st ~bib_map heat.couples;
-          ]
+       | [] -> null []
+       | _ ->
+         div [class_ "row"] [
+           heat_table_couples ~dancer_map ~bib_map heat.couples;
+         ]
       );
 
       (if Lib.Id.Map.exists (fun _ passage ->
-          match (passage : Lib.Heat.passage_kind) with
-          | Multiple { nth } when nth <= 1 -> true | _ -> false) heat.passages then
-        p [] [txt "* : dancers that will dance again in a later pool /\
-                        danseurs qui dansent à nouveau dans une future poule"]
-      else null []);
+           match (passage : Lib.Heat.passage_kind) with
+           | Multiple { nth } when nth <= 1 -> true | _ -> false) heat.passages then
+         p [] [txt "* : dancers that will dance again in a later pool /\
+                    danseurs qui dansent à nouveau dans une future poule"]
+       else null []);
     ]
 
-let regular_heat_view ~req ~st ~comp ~phase ~bib_map ~unallocated heats =
+let trouple_heat_view ~dancer_map ~bib_map ~i (heat : Lib.Heat.trouple) =
+  match heat.trouples with
+  | [] -> null []
+  | _ ->
+    div [class_ "row py-3 border-bottom"] [
+      (if i = 0 then
+         h4
+           [class_ "text-center text-danger"]
+           [Dream_html.HTML.i [class_ "bi bi-exclamation-circle-fill"] []; txt "Unallocated"]
+       else
+         h4 [] [txt "Heat %d" i]
+      );
+
+      div [class_ "row"] [
+        heat_table_trouples ~dancer_map ~bib_map heat.trouples;
+
+      ]
+    ]
+
+let switch_heats_view ~comp ~phase ~dancer_map ~bib_map ~unallocated heats =
   h4 [class_ "text-center"]
     [txt "%s - %s - Heats" (Display.competition_name comp) (Display.round_name phase)] ::
-  List.mapi (fun i (heat : Lib.Heat.one) ->
-    one_heat_view ~req ~st ~bib_map ~i heat
-  ) (unallocated :: heats)
+  List.mapi (fun i heat ->
+      switch_heat_view ~dancer_map ~bib_map ~i heat
+    ) (unallocated :: heats)
 
-let heat_view ~req ~st ~comp ~phase =
-  let bib_map = Db.Bib.get_map ~st ~comp in
-  let heat = Db.Heat.get ~st ~phase:(Lib.Phase.id phase) in
-  match heat with
+let regular_heats_view ~comp ~phase ~dancer_map ~bib_map ~unallocated heats =
+  h4 [class_ "text-center"]
+    [txt "%s - %s - Heats" (Display.competition_name comp) (Display.round_name phase)] ::
+  List.mapi (fun i heat ->
+      regular_heat_view ~dancer_map ~bib_map ~i heat
+    ) (unallocated :: heats)
+
+let trouple_heats_view ~comp ~phase ~dancer_map ~bib_map ~unallocated heats =
+  h4 [class_ "text-center"]
+    [txt "%s - %s - Heats" (Display.competition_name comp) (Display.round_name phase)] ::
+  List.mapi (fun i heat ->
+      trouple_heat_view ~dancer_map ~bib_map ~i heat
+    ) (unallocated :: heats)
+
+let heat_view ~comp ~phase ~dancer_map ~bib_map heat =
+  match (heat : Lib.Heat.t) with
+  | Switch { heats; unallocated; } ->
+    let l = Array.to_list heats in
+    switch_heats_view ~comp ~phase ~dancer_map ~bib_map ~unallocated l
   | Regular { heats; unallocated; } ->
     let l = Array.to_list heats in
-    regular_heat_view ~req ~st ~comp ~phase ~bib_map ~unallocated l
+    regular_heats_view ~comp ~phase ~dancer_map ~bib_map ~unallocated l
+  | Trouples { heats; unallocated; } ->
+    let l = Array.to_list heats in
+    trouple_heats_view ~comp ~phase ~dancer_map ~bib_map ~unallocated l
 
-let htmx_view req phase_id =
-  let$ st = State.get req in
-  let phase = Db.Phase.get ~st phase_id in
-  let comp = Db.Competition.get ~st (Lib.Phase.competition phase) in
-  let ev = Db.Event.get ~st (Lib.Competition.event comp) in
-  match Lib.Phase.status phase with
-  | Inactive ->
-    let$ () = Htmx.ret' ~req ~st ~perms:[View_phase {ev;comp;phase}] in
-    `Body [txt "Inactive"]
-  | Setup ->
-    let$ () = Htmx.ret' ~req ~st ~perms:[View_phase {ev;comp;phase}] in
-    `Body (heat_view ~req ~st ~comp ~phase)
-  | Progress ->
-    let$ () = Htmx.ret' ~req ~st ~perms:[View_phase {ev;comp;phase}] in
-    `Body (heat_view ~req ~st ~comp ~phase)
-  | Scoring ->
-    let$ () = Htmx.ret' ~req ~st ~perms:[View_phase {ev;comp;phase}] in
-    `Body [
-        div
-          [ path_attr Hx.get Paths.Htmx.artefacts_view (Lib.Phase.id phase);
-            Hx.swap "innerHTML"; Hx.trigger "revealed once";]
+let htmx_view : Endpoint.t =
+  Endpoint.htmx_get ()
+    ~path:Paths.Htmx.phase_view
+    ~render:(fun status ->
+        match status with
+        | `Inactive -> [txt "Inactive"]
+        | `Heat_view (comp, phase, dancer_map, bib_map, heat) ->
+          heat_view ~comp ~phase ~dancer_map ~bib_map heat
+        | `Scoring phase ->
           [
-            div [class_ "spinnner spinner-border"; role `status] [
-              span [class_ "visually-hidden"] [txt "Loading..."]
-            ]
+            div
+              [ path_attr Hx.get Paths.Htmx.artefacts_view (Lib.Phase.id phase);
+                Hx.swap "innerHTML"; Hx.trigger "revealed once";]
+              [
+                div [class_ "spinnner spinner-border"; role `status] [
+                  span [class_ "visually-hidden"] [txt "Loading..."]
+                ]
+              ]
           ]
-        ]
-  | Finished ->
-    let$ () = Htmx.ret' ~req ~st ~perms:[View_phase {ev;comp;phase}] in
-    `Body [
-        div
-          [ path_attr Hx.get Paths.Htmx.artefacts_view (Lib.Phase.id phase);
-            Hx.swap "innerHTML"; Hx.trigger "revealed once";]
-          [
-            div [class_ "spinnner spinner-border"; role `status] [
-              span [class_ "visually-hidden"] [txt "Loading..."]
-            ]
-          ]
-        ]
-*)
+
+      )
+    ~query:(fun ~render ?user _req st phase_id ->
+        render @@
+        let* phase = Api.Phase.get ~st ?user phase_id in
+        let* comp = Api.Competition.get ~st ?user (Lib.Phase.competition phase) in
+        let* ev = Api.Event.get ~st ?user (Lib.Competition.event comp) in
+        let* status =
+          match Lib.Phase.status phase with
+          | Inactive -> ok `Inactive
+          | Setup | Progress ->
+            let* dancer_map = Api.Dancer.map ~st ?user () in
+            let* bib_map = Api.Bib.get_map ~st ?user ~ev comp in
+            let* heats = Api.Heat.get ~st ?user ~ev ~comp phase in
+            ok @@ `Heat_view (comp, phase, dancer_map, bib_map, heats)
+          | Scoring | Finished -> ok @@ `Scoring phase
+        in
+        ok @@ `Body status
+      )
+

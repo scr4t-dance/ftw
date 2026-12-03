@@ -125,27 +125,29 @@ let delete_one ~st tid =
   State.insert ~st ~db ~ty:Db.Ty.[int]
   {| DELETE FROM heats where id = ? |} tid
 
+let target_conv dancer1 dancer2 dancer3 =
+  match dancer1, dancer2, dancer3 with
+  | None, None, None -> assert false
+  | None, None, Some id ->
+    Lib.Target.(Any (Single { role = Switch; target = id; }))
+  | Some id, None, None ->
+    Lib.Target.(Any (Single { role = Leader; target = id; }))
+  | None, Some id, None ->
+    Lib.Target.(Any (Single { role = Follower; target = id; }))
+  | Some leader, Some follower, None ->
+    Lib.Target.(Any (Couple { leader; follower; }))
+  | Some target1, Some target2, Some target3 ->
+    Lib.Target.(Any (Trouple { target1; target2; target3; }))
+  | None, Some _, Some _
+  | Some _, None, Some _
+    -> assert false (* TODO: proper error *)
+
 (* simple getter *)
 let get_one ~st tid =
   let conv =
     Conv.mk Db.Ty.[int; int; int; nullable int; nullable int; nullable int]
       (fun _target_id _phase_id _heat_number dancer1_id dancer2_id dancer3_id ->
-         match dancer1_id, dancer2_id, dancer3_id with
-         | None, None, None -> assert false
-         | None, None, Some id ->
-           Lib.Target.(Any (Single { role = Switch; target = id; }))
-         | Some id, None, None ->
-           Lib.Target.(Any (Single { role = Leader; target = id; }))
-         | None, Some id, None ->
-           Lib.Target.(Any (Single { role = Follower; target = id; }))
-         | Some leader, Some follower, None ->
-           Lib.Target.(Any (Couple { leader; follower; }))
-         | Some target1, Some target2, Some target3 ->
-           Lib.Target.(Any (Trouple { target1; target2; target3; }))
-         | None, Some _, Some _
-         | Some _, None, Some _
-           -> assert false (* TODO: proper error *)
-      )
+         target_conv dancer1_id dancer2_id dancer3_id)
   in
   State.query_one_where ~st ~db ~conv ~p:Db.Ty.[int]
     {| SELECT * FROM heats WHERE id = ? |} tid
@@ -399,6 +401,13 @@ let get ~st ~comp ~phase =
   | Triple_threat ->
     mk_trouples @@ raw_get st ~phase:(Lib.Phase.id phase)
 
+let get_map ~st ~phase =
+  let l = raw_get st ~phase:(Lib.Phase.id phase) in
+  List.fold_left (fun acc row ->
+      let target = target_conv row.dancer1 row.dancer2 row.dancer3 in
+      Lib.Id.Map.add row.target_id target acc
+    ) Lib.Id.Map.empty l
+
 let clear ~st ~phase =
   let open Sqlite3_utils.Ty in
   State.insert ~st ~db ~ty:[int]
@@ -414,8 +423,16 @@ let clear ~st ~phase =
 
 module Singles = Set.Make(Lib.Target.Single.Ord(Lib.Id))
 module Couples = Set.Make(Lib.Target.Couple.Ord(Lib.Id))
+module Trouples = Set.Make(Lib.Target.Trouple.Ord(Lib.Id))
 
-let one_targets (acc_l, acc_f, acc_c) { leaders; followers; couples; passages = _; } =
+let one_switch_targets (acc_s, acc_c) { dancers; couples; passages = _; } =
+  let aux_single acc single = Singles.add (Lib.Target.With_id.target single) acc in
+  let aux_couple acc couple = Couples.add (Lib.Target.With_id.target couple) acc in
+  let switchs = List.fold_left aux_single acc_s dancers in
+  let couples = List.fold_left aux_couple acc_c couples in
+  switchs, couples
+
+let one_regular_targets (acc_l, acc_f, acc_c) { leaders; followers; couples; passages = _; } =
   let aux_single acc single = Singles.add (Lib.Target.With_id.target single) acc in
   let aux_couple acc couple = Couples.add (Lib.Target.With_id.target couple) acc in
   let leaders = List.fold_left aux_single acc_l leaders in
@@ -423,11 +440,97 @@ let one_targets (acc_l, acc_f, acc_c) { leaders; followers; couples; passages = 
   let couples = List.fold_left aux_couple acc_c couples in
   leaders, follows, couples
 
+let one_trouple_targets acc { trouples; } =
+  List.fold_left (fun acc trouple -> Trouples.add (Lib.Target.With_id.target trouple) acc) acc trouples
+
+
+let switch_targets { unallocated; heats; } =
+  Array.fold_left one_switch_targets
+    (one_switch_targets (Singles.empty, Couples.empty) unallocated) heats
+
 let regular_targets { unallocated; heats; } =
-  Array.fold_left one_targets (one_targets (Singles.empty, Singles.empty, Couples.empty) unallocated) heats
+  Array.fold_left one_regular_targets
+    (one_regular_targets (Singles.empty, Singles.empty, Couples.empty) unallocated) heats
+
+let trouple_targets { unallocated; heats; } =
+  Array.fold_left one_trouple_targets (one_trouple_targets Trouples.empty unallocated) heats
+
+(* Switchs heats *)
+let regen_switchs_aux ~min ~max switchs_set =
+  let n_switchs = Singles.cardinal switchs_set in
+  let switchs =
+    Lib.Misc.Randomizer.apply
+      (Lib.Misc.Randomizer.subst n_switchs)
+      (Singles.elements switchs_set |> Array.of_list)
+  in
+  let i = n_switchs / 2 in
+  let switch_left = Array.sub switchs 0 i in
+  let switch_right = Array.sub switchs i (n_switchs - i) in
+  let n_left = Array.length switch_left in
+  let n_right = Array.length switch_right in
+  let left =
+    Lib.Misc.Randomizer.apply
+      (Lib.Misc.Randomizer.subst n_left)
+      switch_left
+  in
+  let right =
+    Lib.Misc.Randomizer.apply
+      (Lib.Misc.Randomizer.subst n_right)
+      switch_right
+  in
+  let left, right =
+    if n_left < n_right then begin
+      let left = Array.init n_right (fun i -> left.(i mod n_left)) in
+      left, right
+    end else if n_left > n_right then begin
+      let right = Array.init n_left (fun i -> right.(i mod n_right)) in
+      left, right
+    end else begin
+      assert (n_left = n_right);
+      left, right
+    end
+  in
+  let left_pools = Lib.Misc.Split.split_array ~min ~max left in
+  let right_pools = Lib.Misc.Split.split_array ~min ~max right in
+  let pools = Array.map2 (fun left_pool right_pool ->
+      Array.append left_pool right_pool
+    ) left_pools right_pools
+  in
+  pools
+
+let add_unallocated_switchs ~st ~phase switchs couples =
+  let add_dancer target =
+    let role = Lib.Target.Single.role target in
+    let dancer = Lib.Target.Single.dancer target in
+    let _ = add_single ~st ~phase ~heat:0 ~role dancer in
+    ()
+  in
+  let add_couple target =
+    let leader = Lib.Target.Couple.leader target in
+    let follower = Lib.Target.Couple.follower target in
+    let _ = add_couple ~st ~phase ~heat:0 ~leader ~follower in
+    ()
+  in
+  List.iter add_dancer switchs;
+  List.iter add_couple couples;
+  ()
+
+let add_switchs ~st ~phase switchs_pools =
+  let add_dancer_heat i target =
+    let role = Lib.Target.Single.role target in
+    let dancer = Lib.Target.Single.dancer target in
+    let _ = add_single ~st ~phase ~heat:(i + 1) ~role dancer in
+    ()
+  in
+  let add_heat i heat =
+    Array.iter (add_dancer_heat i) heat
+  in
+  Array.iteri add_heat switchs_pools;
+  ()
+
 
 (* Singles heats *)
-let regen_singles ~min ~max leaders_set followers_set =
+let regen_singles_aux ~min ~max leaders_set followers_set =
   let n_leaders = Singles.cardinal leaders_set in
   let n_followers = Singles.cardinal followers_set in
   let leaders =
@@ -463,7 +566,7 @@ let singles_sets a =
       ) Lib.Id.Set.empty a
     ) a
 
-let add_unallocated ~st ~phase leaders follows couples =
+let add_unallocated_regular ~st ~phase leaders follows couples =
   let add_dancer target =
     let role = Lib.Target.Single.role target in
     let dancer = Lib.Target.Single.dancer target in
@@ -496,7 +599,7 @@ let add_singles ~st ~phase leader_pools follow_pools =
   ()
 
 (* Couples heats *)
-let regen_couples ~min ~max couples_set =
+let regen_couples_aux ~min ~max couples_set =
   let n_couples = Couples.cardinal couples_set in
   let couples =
     Lib.Misc.Randomizer.apply
@@ -525,6 +628,40 @@ let add_pools_couples ~st ~phase couple_pools =
   let add_heat i heat = Array.iter (add_couple_heat i) heat in
   Array.iteri add_heat couple_pools
 
+(* Trouples heats *)
+let regen_trouples_aux ~min ~max trouples_set =
+  let n_trouples = Trouples.cardinal trouples_set in
+  let trouples =
+    Lib.Misc.Randomizer.apply
+      (Lib.Misc.Randomizer.subst n_trouples)
+      (Trouples.elements trouples_set |> Array.of_list)
+  in
+  let trouple_pools = Lib.Misc.Split.split_array ~min ~max trouples in
+  trouple_pools
+
+let trouples_sets heats =
+  Array.map (fun heat ->
+      Array.fold_left (fun s trouple ->
+          s
+          |> Lib.Id.Set.add (Lib.Target.Trouple.target1 trouple)
+          |> Lib.Id.Set.add (Lib.Target.Trouple.target2 trouple)
+          |> Lib.Id.Set.add (Lib.Target.Trouple.target3 trouple)
+        ) Lib.Id.Set.empty heat
+    ) heats
+
+let add_pools_trouples ~st ~phase trouple_pools =
+  let add_trouple_heat i couple =
+    let target1 = Lib.Target.Trouple.target1 couple in
+    let target2 = Lib.Target.Trouple.target2 couple in
+    let target3 = Lib.Target.Trouple.target3 couple in
+    let _ = add_trouple ~st ~phase ~heat:(i + 1) ~target1 ~target2 ~target3 in ()
+  in
+  let add_heat i heat = Array.iter (add_trouple_heat i) heat in
+  Array.iteri add_heat trouple_pools
+
+
+
+(* Heat conditions *)
 let check_not_in_rounds rounds dancer_list pools =
   let s = Lib.Id.Set.of_list dancer_list in
   List.for_all (fun i ->
@@ -549,6 +686,32 @@ let check_forbidden ~forbidden_pairs leader_pools follower_pools =
       ) forbidden_pairs
   ) leader_pools follower_pools
 
+let regen_switchs ~st ~phase ~forbidden_pairs ?(tries=100) ?(early=(0, [])) ?(late=(0, [])) ~min ~max t =
+  match t with
+  | Regular _ | Trouples _ -> assert false (* TODO: proper error *)
+  | Switch switchs ->
+    let switchs_set, couples_set = switch_targets switchs in
+    let rec aux n =
+      if n <= 0 then failwith "could not generate new pools"
+      else begin
+        Logs.info (fun k->k "Generating new pool");
+        let switchs_pools = regen_switchs_aux ~min ~max switchs_set in
+        let switchs_sets = singles_sets switchs_pools in
+        let is_okay =
+          check_forbidden ~forbidden_pairs switchs_sets switchs_sets &&
+          check_early early switchs_sets && check_late late switchs_sets
+        in
+        if is_okay then begin
+          clear ~st ~phase;
+          add_switchs ~st ~phase switchs_pools;
+          add_unallocated_switchs ~st ~phase [] (Couples.elements couples_set)
+        end else begin
+          aux (n - 1)
+        end
+      end
+    in
+    aux tries
+
 let regen_singles ~st ~phase ~forbidden_pairs ?(tries=100) ?(early=(0, [])) ?(late=(0, [])) ~min ~max t =
   match t with
   | Switch _ | Trouples _ -> assert false (* TODO: proper error *)
@@ -558,7 +721,7 @@ let regen_singles ~st ~phase ~forbidden_pairs ?(tries=100) ?(early=(0, [])) ?(la
       if n <= 0 then failwith "could not generate new pools"
       else begin
         Logs.info (fun k->k "Generating new pool");
-        let leader_pools, follower_pools = regen_singles ~min ~max leaders_set follows_set in
+        let leader_pools, follower_pools = regen_singles_aux ~min ~max leaders_set follows_set in
         let leader_sets = singles_sets leader_pools in
         let follower_sets = singles_sets follower_pools in
         let is_okay =
@@ -569,7 +732,7 @@ let regen_singles ~st ~phase ~forbidden_pairs ?(tries=100) ?(early=(0, [])) ?(la
         if is_okay then begin
           clear ~st ~phase;
           add_singles ~st ~phase leader_pools follower_pools;
-          add_unallocated ~st ~phase [] [] (Couples.elements couples_set)
+          add_unallocated_regular ~st ~phase [] [] (Couples.elements couples_set)
         end else begin
           aux (n - 1)
         end
@@ -586,7 +749,7 @@ let regen_couples ~st ~phase ?(tries=100) ?(early=(0, [])) ?(late=(0, [])) ~min 
       if n <= 0 then failwith "could not generate new pools"
       else begin
         Logs.info (fun k->k "Generating new pool");
-        let couples_pools = regen_couples ~min ~max couples_set in
+        let couples_pools = regen_couples_aux ~min ~max couples_set in
         let leader_sets, follower_sets = couples_sets couples_pools in
         let is_okay =
           check_early early leader_sets && check_late late leader_sets &&
@@ -595,7 +758,31 @@ let regen_couples ~st ~phase ?(tries=100) ?(early=(0, [])) ?(late=(0, [])) ~min 
         if is_okay then begin
           clear ~st ~phase;
           add_pools_couples ~st ~phase couples_pools;
-          add_unallocated ~st ~phase (Singles.elements leaders_set) (Singles.elements follows_set) []
+          add_unallocated_regular ~st ~phase (Singles.elements leaders_set) (Singles.elements follows_set) []
+        end else begin
+          aux (n - 1)
+        end
+      end
+    in
+    aux tries
+
+let regen_trouples ~st ~phase ?(tries=100) ?(early=(0, [])) ?(late=(0, [])) ~min ~max t=
+  match t with
+  | Switch _ | Regular _ -> assert false (* TODO: proper error *)
+  | Trouples trouples ->
+    let trouples_set = trouple_targets trouples in
+    let rec aux n =
+      if n <= 0 then failwith "could not generate new pools"
+      else begin
+        Logs.info (fun k->k "Generating new pool");
+        let trouples_pools = regen_trouples_aux ~min ~max trouples_set in
+        let trouples_sets = trouples_sets trouples_pools in
+        let is_okay =
+          check_early early trouples_sets && check_late late trouples_sets
+        in
+        if is_okay then begin
+          clear ~st ~phase;
+          add_pools_trouples ~st ~phase trouples_pools;
         end else begin
           aux (n - 1)
         end
@@ -631,6 +818,26 @@ let init ~st ~phase targets =
 (* Helpers *)
 (* ************************************************************************* *)
 
+let all_switch_judgement_targets { heats; unallocated; } =
+  let aux ~passages map acc role l =
+    List.fold_left (fun (map, acc) single ->
+        let target_id = Lib.Target.With_id.id single in
+        let dancer = Lib.Target.Single.dancer (Lib.Target.With_id.target single) in
+        (* only the first (or only) passage is judged *)
+        match Lib.Id.Map.find_opt dancer passages with
+        | Some Multiple { nth } when nth > 1 -> map, acc
+        | _ ->
+          let map = Lib.Id.Map.add target_id (Lib.Target.Single { target = dancer; role; }) map in
+          map, (target_id :: acc)
+      ) (map, acc) l
+  in
+  let aux (map, acc) { dancers; couples = _; passages; } =
+      let map, acc = aux ~passages map acc Switch dancers in
+      (map, acc)
+  in
+  let acc = Lib.Id.Map.empty, [] in
+  Array.fold_left aux (aux acc unallocated) heats
+
 let all_single_judgement_targets { heats; unallocated; } =
   let aux ~passages map acc role l =
     List.fold_left (fun (map, acc) single ->
@@ -661,6 +868,19 @@ let all_couple_judgement_targets { heats; unallocated; } =
         (* all couples are judged, even if some dancer dances more than one time *)
         Lib.Id.Map.add target_id (Lib.Target.Couple {leader; follower }) map
       ) map couples
+  in
+  Array.fold_left aux (aux Lib.Id.Map.empty unallocated) heats
+
+let all_trouple_judgement_targets { heats; unallocated; } =
+  let aux map { trouples; } =
+    List.fold_left (fun map trouple ->
+        let target_id = Lib.Target.With_id.id trouple in
+        let target1 = Lib.Target.Trouple.target1 (Lib.Target.With_id.target trouple) in
+        let target2 = Lib.Target.Trouple.target2 (Lib.Target.With_id.target trouple) in
+        let target3 = Lib.Target.Trouple.target3 (Lib.Target.With_id.target trouple) in
+        (* all couples are judged, even if some dancer dances more than one time *)
+        Lib.Id.Map.add target_id (Lib.Target.Trouple { target1; target2; target3; }) map
+      ) map trouples
   in
   Array.fold_left aux (aux Lib.Id.Map.empty unallocated) heats
 

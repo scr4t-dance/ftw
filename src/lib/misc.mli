@@ -25,6 +25,10 @@ module Lists : sig
   (** Returns [true] if all the elements of the list are equal
       according to the equality function given. *)
 
+  val alternate : 'a list -> 'a list * 'a list * 'a option
+  (** Returns two lists, one wiht the elemtns with even indexes, and the other
+      with the elements with odd indexes *)
+
 end
 
 (* Lists *)

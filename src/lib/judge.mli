@@ -7,38 +7,44 @@
 type id = Id.t
 (** Alias for ids *)
 
-type switch = {
-  dancers : Dancer.id list;
-  head : Dancer.id option;
+type 'a switch = {
+  dancers : 'a list;
+  head : 'a option;
 }
 (** Judge Panel for a phase with individual scoring with switchers. *)
 
-type singles = {
-  leaders : Dancer.id list;
-  followers : Dancer.id list;
-  head : Dancer.id option;
+type 'a singles = {
+  leaders : 'a list;
+  followers : 'a list;
+  head : 'a option;
 }
 (** Judge Panel for a phase with individual scoring. *)
 
-type couples = {
-  couples : Dancer.id list;
-  head : Dancer.id option;
+type 'a couples = {
+  couples : 'a list;
+  head : 'a option;
 }
 (** Judge panel for a phase with couple scoring. *)
 
-type trouples = {
-  trouples : Dancer.id list;
-  head : Dancer.id option;
+type 'a trouples = {
+  trouples : 'a list;
+  head : 'a option;
 }
 (** Judge panel for a phase with trouple scoring. *)
 
-type panel =
-  | Switch of switch
-  | Singles of singles
-  | Couples of couples
-  | Trouples of trouples (**)
+type 'a panel =
+  | Switch of 'a switch
+  | Singles of 'a singles
+  | Couples of 'a couples
+  | Trouples of 'a trouples (**)
 (** General type for a panel of judges. *)
 
-val print : Format.formatter -> panel -> unit
+val print :
+  (Format.formatter -> 'a -> unit) ->
+  Format.formatter -> 'a panel -> unit
 
-val judging : panel -> Dancer.t -> Judging.t option
+val map : f:('a -> 'b) -> 'a panel -> 'b panel
+
+val judging :
+  eq:('a -> 'a -> bool) ->
+  'a panel -> 'a -> Judging.t option

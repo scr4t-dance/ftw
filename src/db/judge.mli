@@ -5,17 +5,17 @@
 (* Serialization *)
 (* ************************************************************************* *)
 
-val singles_to_toml : Lib.Judge.singles -> Otoml.t
+val singles_to_toml : Lib.Dancer.id Lib.Judge.singles -> Otoml.t
 
-val singles_of_toml : Otoml.t -> Lib.Judge.singles
+val singles_of_toml : Otoml.t -> Lib.Dancer.id Lib.Judge.singles
 
-val couples_to_toml : Lib.Judge.couples -> Otoml.t
+val couples_to_toml : Lib.Dancer.id Lib.Judge.couples -> Otoml.t
 
-val couples_of_toml : Otoml.t -> Lib.Judge.couples
+val couples_of_toml : Otoml.t -> Lib.Dancer.id Lib.Judge.couples
 
-val panel_to_toml : Lib.Judge.panel -> Otoml.t
+val panel_to_toml : Lib.Dancer.id Lib.Judge.panel -> Otoml.t
 
-val panel_of_toml : Otoml.t -> Lib.Judge.panel
+val panel_of_toml : Otoml.t -> Lib.Dancer.id Lib.Judge.panel
 
 (* DB interaction *)
 (* ************************************************************************* *)
@@ -23,9 +23,9 @@ val panel_of_toml : Otoml.t -> Lib.Judge.panel
 val clear : st:State.t -> phase:Lib.Id.t -> unit
 (** Clear the judge panel for the given phase *)
 
-val get : st:State.t -> phase:Lib.Id.t -> Lib.Judge.panel
+val get : st:State.t -> phase:Lib.Id.t -> Lib.Dancer.id Lib.Judge.panel
 (** Get the Judge panel for a given phase. *)
 
-val set : st:State.t -> phase:Lib.Id.t -> Lib.Judge.panel -> unit
+val set : st:State.t -> phase:Lib.Id.t -> Lib.Dancer.id Lib.Judge.panel -> unit
 (** Set the judges for a phase. *)
 

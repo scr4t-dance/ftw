@@ -59,19 +59,23 @@ let[@inline] htmx_render ~render = function
     let _status, msg = Error.descr_ret descr in
     respond (p [] [txt "%t" msg])
 
+let get_form_data req =
+  match%lwt Dream.form req with
+  | `Many_tokens _
+  | `Missing_token _
+  | `Invalid_token _
+  | `Wrong_session _
+  | `Expired (_, _)
+  | `Wrong_content_type -> Lwt.return @@ err Form_error
+  | `Ok form_data -> Lwt.return @@ ok form_data
+
 let form_parse ~form req =
-    match%lwt Dream.form req with
-    | `Many_tokens _
-    | `Missing_token _
-    | `Invalid_token _
-    | `Wrong_session _
-    | `Expired (_, _)
-    | `Wrong_content_type -> Lwt.return @@ err Form_error
-    | `Ok form_data ->
-      begin match Form.validate form form_data with
-        | Error _errs -> Lwt.return @@ err Form_error
-        | Ok form_result -> Lwt.return @@ ok form_result
-      end
+  let%lwt form_data = get_form_data req in
+  Lwt.return @@
+  let* form_data in
+  match Form.validate form form_data with
+  | Error _errs -> err Form_error
+  | Ok form_result -> ok form_result
 
 let _mk_get_page ~root ~query ~render =
   let[@inline] page req =

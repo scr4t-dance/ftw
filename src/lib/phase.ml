@@ -24,6 +24,9 @@ type t = {
 }
 
 type ('kind, 'target) ranking =
+  | Switchs : {
+      switchs : 'target Ranking.Res.t;
+    } -> (Target.single, 'target) ranking
   | Singles : {
       leaders : 'target Ranking.Res.t;
       follows : 'target Ranking.Res.t;
@@ -31,6 +34,9 @@ type ('kind, 'target) ranking =
   | Couples : {
       couples : 'target Ranking.Res.t;
     } -> (Target.couple, 'target) ranking
+  | Trouples : {
+      trouples : 'target Ranking.Res.t;
+    } -> (Target.trouple, 'target) ranking
 
 type 'target any_ranking = Any : (_, 'target) ranking -> 'target any_ranking
 
@@ -61,6 +67,10 @@ let mk ~id ~comp ~round ~status
 
 let map_ranking ~targets ~judges r =
   match r with
+  | Any Switchs {switchs} ->
+    Any (Switchs {
+        switchs = Ranking.Res.map ~targets ~judges switchs;
+      })
   | Any Singles {leaders;follows} ->
     Any (Singles {
         leaders = Ranking.Res.map ~targets ~judges leaders;
@@ -70,12 +80,20 @@ let map_ranking ~targets ~judges r =
     Any (Couples {
         couples = Ranking.Res.map ~targets ~judges couples;
       })
+  | Any Trouples {trouples} ->
+    Any (Trouples {
+        trouples = Ranking.Res.map ~targets ~judges trouples;
+      })
 
 let iteri ~targets ~judges r =
   match r with
+  | Any Switchs {switchs} ->
+    Ranking.Res.iteri ~targets ~judges switchs
   | Any Singles {leaders;follows} ->
     Ranking.Res.iteri ~targets ~judges leaders;
     Ranking.Res.iteri ~targets ~judges follows
   | Any Couples {couples} ->
     Ranking.Res.iteri ~targets ~judges couples
+  | Any Trouples {trouples} ->
+    Ranking.Res.iteri ~targets ~judges trouples
 

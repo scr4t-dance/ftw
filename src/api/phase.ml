@@ -73,6 +73,18 @@ module Ranking = struct
       with Not_found -> None
     in
     match Db.Heat.get ~st ~comp ~phase, Db.Judge.get ~st ~phase:(id phase) with
+    | Switch switch, Switch panel ->
+      let _map, switchs = Db.Heat.all_switch_judgement_targets switch in
+      let switchs =
+        Lib.Ranking.Algorithm.compute
+          ~judges:panel.dancers
+          ~head:panel.head
+          ~targets:switchs
+          ~get_artefact:(get_artefact ~head:panel.head)
+          ~get_bonus:(Db.Bonus.get ~st)
+          ~t:ranking_algorithm
+      in
+      Any (Switchs { switchs; })
     | Regular reg, Singles panel ->
       let _map, leaders, follows = Db.Heat.all_single_judgement_targets reg in
       let leaders =
@@ -107,11 +119,30 @@ module Ranking = struct
           ~t:ranking_algorithm
       in
       Any (Couples { couples; })
+    | Trouples trouples, Trouples panel ->
+      let map = Db.Heat.all_trouple_judgement_targets trouples in
+      let targets = Lib.Id.Map.bindings map |> List.map fst in
+      let trouples =
+        Lib.Ranking.Algorithm.compute
+          ~judges:panel.trouples
+          ~head:panel.head
+          ~targets
+          ~get_artefact:(get_artefact ~head:panel.head)
+          ~get_bonus:(Db.Bonus.get ~st)
+          ~t:ranking_algorithm
+      in
+      Any (Trouples { trouples; })
     | _ -> assert false (* TODO: fix this *)
 
   let targets_in_range any n m =
     let aux acc (_rank, target) = target :: acc in
     match any with
+    | Any Switchs { switchs; } ->
+      let switchs = Lib.Ranking.Res.ranking switchs in
+      begin match Lib.Ranking.One.range switchs n m with
+        | Some switchs -> Some (Array.fold_left aux [] switchs)
+        | _ -> None
+      end
     | Any Singles { leaders; follows; } ->
       let leaders = Lib.Ranking.Res.ranking leaders in
       let follows = Lib.Ranking.Res.ranking follows in
@@ -126,4 +157,11 @@ module Ranking = struct
         | Some couples -> Some (Array.fold_left aux [] couples)
         | _ -> None
       end
+    | Any Trouples { trouples } ->
+      let trouples = Lib.Ranking.Res.ranking trouples in
+      begin match Lib.Ranking.One.range trouples n m with
+        | Some trouples -> Some (Array.fold_left aux [] trouples)
+        | _ -> None
+      end
+
 end

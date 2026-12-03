@@ -67,8 +67,10 @@ let mk ~id ~event ~status ~public ~name ~kind ~category
 let round_count t round =
   let n_l = n_leaders t in
   let n_f = n_follows t in
+  let n_s = n_switchs t in
   let n_max = max n_l n_f in
   match kind t with
+
   (* High-Lows *)
   | High_low _ when n_max <= 10 ->
     begin match (round : Round.t) with
@@ -137,18 +139,57 @@ let round_count t round =
       | _ -> 0
     end
 
+  (* Strictly *)
   | Strictly when n_max <= 8 ->
     begin match (round : Round.t) with
       | Finals -> -1
       | _ -> 0
     end
 
-  | Strictly when 8 < n_max ->
+  | Strictly when 8 < n_max && n_max <= 20 ->
     begin match (round : Round.t) with
       | Prelims -> -1
       | Finals -> 8
       | _ -> 0
     end
+
+  | Strictly when 20 < n_max ->
+    begin match (round : Round.t) with
+      | Prelims -> -1
+      | Semifinals -> 18
+      | Finals -> 10
+      | _ -> 0
+    end
+
+  (* Switch J&J *)
+  | Switch_JJ when n_s <= 10 ->
+    begin match (round : Round.t) with
+      | Finals -> -1
+      | _ -> 0
+    end
+
+  | Switch_JJ when 10 < n_s ->
+    begin match (round : Round.t) with
+      | Prelims -> -1
+      | Finals -> 10 (* 5 couples *)
+      | _ -> 0
+    end
+
+  (* Trouples *)
+  | Triple_threat when n_s <= 15 ->
+    begin match (round : Round.t) with
+      | Finals -> 15 (* 5 couples *)
+      | _ -> 0
+    end
+
+  | Triple_threat ->
+    begin match (round : Round.t) with
+      | Prelims -> -1
+      | Finals -> 15 (* 5 couples *)
+      | _ -> 0
+    end
+
+  (* Catch-all *)
   | _ ->
     begin match (round : Round.t) with
       | Finals -> -1

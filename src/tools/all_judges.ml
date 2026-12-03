@@ -43,7 +43,7 @@ let exec ~st () =
         let r pos = b := true; pos in
         let l =
           map events ~f:(fun _ev _comp _phase panel ->
-              match (panel : Lib.Judge.panel) with
+              match (panel : Lib.Id.t Lib.Judge.panel) with
               | Trouples { trouples; head; } ->
                 if o head then r "H"
                 else if t' trouples then r "T"

@@ -25,6 +25,16 @@ module Lists = struct
     | [] -> None
     | h :: r -> if List.for_all (eq h) r then Some h else None
 
+  (* we might want to try and make this function tail-rec with
+     tail-modulo-cons, though not sure if it work on that example *)
+  let alternate l =
+    let rec aux l1 l2 = function
+      | [] -> List.rev l1, List.rev l2, None
+      | [x] -> l1, l2, Some x
+      | x :: y :: r -> aux (x :: l1) (y :: l2) r
+    in
+    aux [] [] l
+
 end
 
 (* Matrix *)

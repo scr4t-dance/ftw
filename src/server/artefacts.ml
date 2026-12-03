@@ -1,4 +1,4 @@
-(*
+
 (* This file is free software, part of FTW. See file "LICENSE" for more information *)
 
 open! Syntax
@@ -50,7 +50,8 @@ let yan_weighted_headers ~phase ~judges ~judge_criterions ~head_criterions =
         th [] [];
         ] @ (List.map (fun (dancer, head) ->
         th
-          [colspan (if head then 1 else 3); class_ "text-center border-start border-end border-dark"]
+          [colspan (if head then List.length head_criterions else List.length judge_criterions);
+           class_ "text-center border-start border-end border-dark"]
           [a
             [class_ "btn btn-secondary"; path_attr href Paths.Page.judge_artefacts (Lib.Phase.id phase) (Lib.Dancer.id dancer)]
             [txt "%s%s" (Lib.Dancer.first_name dancer) (if head then "*" else "")]
@@ -76,9 +77,16 @@ let yan_weighted_headers ~phase ~judges ~judge_criterions ~head_criterions =
               ) judges)
       )]
 
-let yan_weighted_row ~req:_ ~st ~comp ~matrix ~i ~judge_criterions ~judge_weights ~head_criterions ~head_weights =
-  let target = Db.Heat.get_one ~st (M.target  matrix ~i) in
-  let target = Lib.Target.map_any ~f:(Db.Dancer.get ~st) target in
+let yan_weighted_row
+    ~judge_criterions ~judge_weights ~head_criterions ~head_weights
+    ~dancer_map ~bib_map ~target_map
+    ~matrix ~i
+  =
+  let target = Lib.Id.Map.find (M.target matrix ~i) target_map in
+  let target' =
+    Lib.Target.map_any target
+      ~f:(fun id -> Lib.Id.Map.find id dancer_map)
+  in
   let ranked = (M.ranks matrix).ranks.(i) in
   tr [] (
     (* Rank *)
@@ -94,24 +102,24 @@ let yan_weighted_row ~req:_ ~st ~comp ~matrix ~i ~judge_criterions ~judge_weight
     ] ::
     (* Bib *)
     td [] [
-      match Db.Bib.find ~st ~comp target with
-      | None ->
+      match Db.Bib.TMap.find target bib_map with
+      | exception Not_found ->
         begin match target with
         | Any Couple { leader; follower; } ->
           begin match
-            Db.Bib.find ~st ~comp (Any (Single { target = leader; role = Leader; })),
-            Db.Bib.find ~st ~comp (Any (Single { target = follower; role = Follower; }))
+            Db.Bib.TMap.find (Any (Single { target = leader; role = Leader; })) bib_map,
+            Db.Bib.TMap.find (Any (Single { target = follower; role = Follower; })) bib_map
            with
-            | Some (lbib, _), Some (fbib, _) ->
+            | lbib, fbib ->
               txt "#%d / #%d" lbib fbib
-            | _ -> txt "?"
+            | exception Not_found -> txt "?"
           end
         | _ -> txt "?"
         end
-      | Some (bib, _) -> txt "#%d" bib
+      | bib -> txt "#%d" bib
     ] ::
     (* Dancer/target *)
-    td [] [txt "%s" (Display.target target)] ::
+    td [] [txt "%s" (Display.target target')] ::
     (* Total score *)
     td [] [
       let Lib.Ranking.Yan_weighted.{ judges; head; bonus } = M.get ~i matrix in
@@ -160,20 +168,26 @@ let yan_weighted_row ~req:_ ~st ~comp ~matrix ~i ~judge_criterions ~judge_weight
     ))
   )
 
-let yan_weighted_infos ~req ~st ~comp ~phase ~matrix
-  ~judge_criterions ~judge_weights ~head_criterions ~head_weights =
+let yan_weighted_infos ~phase
+    ~judge_criterions ~judge_weights ~head_criterions ~head_weights
+    ~dancer_map ~bib_map ~target_map
+    ~matrix
+  =
   let judges =
     List.init (M.width matrix) (fun j ->
       let head = M.is_head matrix ~j in
       let judge_id = M.judge matrix ~j in
-      let dancer = Db.Dancer.get ~st judge_id in
+      let dancer = Lib.Id.Map.find judge_id dancer_map in
       dancer, head
     )
   in
   table [class_ "table table-hover my-2 py-3"] [
     yan_weighted_headers ~phase ~judges ~judge_criterions ~head_criterions;
     tbody [] (List.init (M.length matrix) (fun i ->
-      yan_weighted_row ~req ~st ~comp ~matrix ~i ~judge_criterions ~judge_weights ~head_criterions ~head_weights
+        yan_weighted_row
+          ~judge_criterions ~judge_weights ~head_criterions ~head_weights
+          ~dancer_map ~bib_map ~target_map
+          ~matrix ~i
       ))
   ]
 
@@ -187,30 +201,23 @@ let rpss_headers ~judges ~phase ~n =
     ];
     tr [] (
       th [] [txt "Rank"] ::
-      th [] [txt "Leader"] ::
-      th [] [txt "Follower"] ::
+      th [] [txt "Bibs"] ::
+      th [] [txt "Target"] ::
       (List.map (fun (judge, head) ->
         td [] [
           a
             [class_ "btn btn-secondary"; path_attr href Paths.Page.judge_artefacts (Lib.Phase.id phase) (Lib.Dancer.id judge)]
             [txt "%s%s" (Lib.Dancer.first_name judge) (if head then "*" else "")];
-        ]
-
-
-        ) judges)
+        ]) judges)
       @ (List.init n (fun i ->
         th [] [txt "1-%d" (i + 1)]
         ))
     )
   ]
 
-let rpss_row ~req:_ ~st ~comp ~phase:_ ~matrix ~i =
-  let target = Db.Heat.get_one ~st (M.target matrix ~i) in
-  let leader, follower =
-    match Lib.Target.map_any ~f:(Db.Dancer.get ~st) target with
-    | Any Couple { leader; follower; } -> leader, follower
-    | _ -> assert false
-  in
+let rpss_row ~dancer_map ~bib_map ~target_map ~matrix ~i =
+  let target = Lib.Id.Map.find (M.target matrix ~i) target_map in
+  let target' = Lib.Target.map_any target ~f:(fun id -> Lib.Id.Map.find id dancer_map) in
   let ranked = (M.ranks matrix).ranks.(i) in
   let cells : Lib.Ranking.RPSS.acc = M.get matrix ~i in
   tr [] (
@@ -225,20 +232,32 @@ let rpss_row ~req:_ ~st ~comp ~phase:_ ~matrix ~i =
         else
           txt ""
     ] ::
-    (* Leader *)
+    (* Bibs *)
     td [] [
-      let target = Lib.Target.(Any (Single { target = leader; role = Leader; })) in
-      match Db.Bib.find ~st ~comp target with
-      | None -> txt "???"
-      | Some (bib, _) -> txt "#%d %s %s" bib (Lib.Dancer.first_name leader) (Lib.Dancer.last_name leader)
+      try txt "#%d" (Db.Bib.TMap.find target bib_map)
+      with Not_found ->
+      match target with
+      | Any Single _ -> txt "??"
+      | Any Couple { leader; follower; } ->
+        begin try
+          txt "#%d - #%d"
+            (Db.Bib.TMap.find (Any (Single { target = leader; role = Leader; })) bib_map)
+            (Db.Bib.TMap.find (Any (Single { target = follower; role = Follower; })) bib_map)
+          with Not_found ->
+            txt "??"
+        end
+      | Any Trouple { target1; target2; target3; } ->
+        begin try
+          txt "#%d - #%d - #%d"
+            (Db.Bib.TMap.find (Any (Single { target = target1; role = Switch; })) bib_map)
+            (Db.Bib.TMap.find (Any (Single { target = target2; role = Switch; })) bib_map)
+            (Db.Bib.TMap.find (Any (Single { target = target3; role = Switch; })) bib_map)
+          with Not_found ->
+            txt "??"
+        end
     ] ::
-    (* Follower *)
-    td [] [
-      let target = Lib.Target.(Any (Single { target = follower; role = Follower; })) in
-      match Db.Bib.find ~st ~comp target with
-      | None -> txt "???"
-      | Some (bib, _) -> txt "#%d %s %s" bib (Lib.Dancer.first_name follower) (Lib.Dancer.last_name follower)
-    ] ::
+    (* Target *)
+    td [] [txt "%s" (Display.target target') ] ::
     (List.init (M.width matrix) (fun j ->
       match M.artefact matrix ~i ~j with
       | Some Rank r -> td [] [txt "%d" (Lib.Rank.rank r)]
@@ -256,27 +275,33 @@ let rpss_row ~req:_ ~st ~comp ~phase:_ ~matrix ~i =
       ))
   )
 
-let rpss_info ~req ~st ~comp ~phase ~matrix =
+let rpss_info
+    ~dancer_map ~bib_map ~target_map
+    ~phase ~matrix
+  =
   let n = M.length matrix in
   let judges =
     List.init (M.width matrix) (fun j ->
       let head = M.is_head matrix ~j in
       let judge_id = M.judge matrix ~j in
-      let dancer = Db.Dancer.get ~st judge_id in
+      let dancer = Lib.Id.Map.find judge_id dancer_map in
       dancer, head
     )
   in
   table [class_ "table"] [
     rpss_headers ~judges ~phase ~n;
     tbody [] (List.init (M.length matrix) (fun i ->
-      rpss_row ~req ~st ~comp ~phase ~matrix ~i
+      rpss_row ~dancer_map ~bib_map ~target_map ~matrix ~i
       ));
   ]
 
-let with_info ~req ~st ~comp ~phase ~ranking =
+let with_info
+    ~dancer_map ~bib_map ~target_map
+    ~phase ranking
+  =
   match Lib.Ranking.Res.info ranking with
   | RPSS matrix ->
-    rpss_info ~req ~st ~comp ~phase ~matrix
+    rpss_info ~dancer_map ~bib_map ~target_map ~phase ~matrix
   | Yan_weighted matrix ->
     let judge_criterions =
       match Lib.Phase.judge_artefact_descr phase with
@@ -293,32 +318,50 @@ let with_info ~req ~st ~comp ~phase ~ranking =
       | Yan_weighted { weights; head_weights; } -> weights, head_weights
       | _ -> assert false
   in
-  yan_weighted_infos ~req ~st ~comp ~phase ~matrix ~judge_criterions ~judge_weights ~head_criterions ~head_weights
+  yan_weighted_infos
+    ~judge_criterions ~judge_weights ~head_criterions ~head_weights
+    ~dancer_map ~bib_map ~target_map
+    ~phase ~matrix
 
-let ranking_view ~req ~st ~comp ~phase =
-  let ranking = Db.Phase.ranking ~st ~phase in
+let ranking_view
+    ~dancer_map ~bib_map ~target_map
+    ~phase ranking =
   let l =
-    match ranking with
+    match (ranking : _ Lib.Phase.any_ranking) with
+    | Any Switchs { switchs; } ->
+      [with_info ~dancer_map ~bib_map ~target_map ~phase switchs]
     | Any Singles { leaders; follows; } ->
       [div [class_ "row"] [
-          div [class_ "col py-2"] [with_info ~req ~st ~comp ~phase ~ranking:leaders];
-          div [class_ "col py-2"] [with_info ~req ~st ~comp ~phase ~ranking:follows];
+          div [class_ "col py-2"] [with_info ~dancer_map ~bib_map ~target_map ~phase leaders];
+          div [class_ "col py-2"] [with_info ~dancer_map ~bib_map ~target_map ~phase follows];
         ]
       ]
     | Any Couples { couples } ->
-      [with_info ~req ~st ~comp ~phase ~ranking:couples]
+      [with_info ~dancer_map ~bib_map ~target_map ~phase couples]
+    | Any Trouples { trouples } ->
+      [with_info ~dancer_map ~bib_map ~target_map ~phase trouples]
   in
   div [class_ "row"] l
 
-let htmx_view req phase_id =
-  let$ st = State.get req in
-  let phase = Db.Phase.get ~st phase_id in
-  let comp = Db.Competition.get ~st (Lib.Phase.competition phase) in
-  let ev = Db.Event.get ~st (Lib.Competition.event comp) in
-  let$ () = Htmx.ret' ~req ~st ~perms:[View_artefacts {ev;comp;phase}] in
-  `Body [ranking_view ~req ~st ~comp ~phase]
+let htmx_view : Endpoint.t =
+  Endpoint.htmx_get ()
+    ~path:Paths.Htmx.artefacts_view
+    ~render:(fun (dancer_map, bib_map, target_map, phase, ranking) ->
+        [ranking_view ~dancer_map ~bib_map ~target_map ~phase ranking]
+      )
+    ~query:(fun ~render ?user _req st phase_id ->
+        render @@
+        let* phase = Api.Phase.get ~st ?user phase_id in
+        let* comp = Api.Competition.get ~st ?user (Lib.Phase.competition phase) in
+        let* ev = Api.Event.get ~st ?user (Lib.Competition.event comp) in
+        let* dancer_map = Api.Dancer.map ~st ?user () in
+        let* bib_map = Api.Bib.get_map ~st ?user ~ev comp in
+        let* target_map = Api.Heat.get_map ~st ?user ~ev ~comp phase in
+        let ranking = Api.Phase.Ranking.compute ~st:(Api.State.db st) ~comp ~phase in
+        ok @@ `Body (dancer_map, bib_map, target_map, phase, ranking)
+      )
 
-
+(*
 (* Individual judge view *)
 (* ************************************************************************* *)
 

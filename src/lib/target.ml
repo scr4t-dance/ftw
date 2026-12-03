@@ -186,3 +186,29 @@ module Couple = struct
 
 end
 
+(* Trouples *)
+(* ************************************************************************* *)
+
+module Trouple = struct
+
+  type 'a t = (trouple, 'a) target
+
+  let target1 (Trouple { target1 = t; _ } ) = t
+  let target2 (Trouple { target2 = t; _ } ) = t
+  let target3 (Trouple { target3 = t; _ } ) = t
+
+  module Ord(T : Set.OrderedType) :
+    Set.OrderedType with type t = T.t t
+  = struct
+    type t = (trouple, T.t) target
+    let compare
+        (Trouple { target1 = t1; target2 = t2; target3 = t3; })
+        (Trouple { target1 = t1'; target2 = t2'; target3 = t3'; }) =
+      let open CCOrd in
+      T.compare t1 t1'
+      <?> (T.compare, t2, t2')
+      <?> (T.compare, t3, t3')
+  end
+
+end
+

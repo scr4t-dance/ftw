@@ -82,6 +82,10 @@ let () =
   | Jump error -> Some error
   | _ -> None
 
+let unwrap = function
+  | Ok x -> x
+  | Error err -> raise (Jump err)
+
 
 (* Monadic and infix/prefix operators *)
 (* ************************************************************************* *)

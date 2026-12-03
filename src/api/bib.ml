@@ -22,6 +22,12 @@ let get ~st ?user ?ev ~comp bib =
   let target = Db.Bib.get ~st:(State.db st) ~competition:(Lib.Competition.id comp) ~bib in
   ok target
 
+let get_map ~st ?user ?ev comp =
+  let* ev = find_ev ~st ?ev comp in
+  let* () = Permission.ensure ~st ?user (Bibs_view { ev }) in
+  let map = Db.Bib.get_map ~st:(State.db st) ~comp in
+  ok map
+
 let get_all ~st ?user ?ev comp =
   let* ev = find_ev ~st ?ev comp in
   let* () = Permission.ensure ~st ?user (Bibs_view { ev }) in

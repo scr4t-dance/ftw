@@ -24,11 +24,17 @@ val trouple_heats_of_toml : Otoml.t -> trouple heats
 (* Heat helpers *)
 (* ************************************************************************* *)
 
+val all_switch_judgement_targets : switch heats ->
+  ([ `Single ], Lib.Id.t) Lib.Target.t Lib.Id.Map.t * Lib.Id.t list
+
 val all_single_judgement_targets : regular heats ->
   ([ `Single ], Lib.Id.t) Lib.Target.t Lib.Id.Map.t * Lib.Id.t list * Lib.Id.t list
 
 val all_couple_judgement_targets : regular heats ->
   ([ `Couple ], Lib.Id.t) Lib.Target.t Lib.Id.Map.t
+
+val all_trouple_judgement_targets : trouple heats ->
+  ([ `Trouple ], Lib.Id.t) Lib.Target.t Lib.Id.Map.t
 
 
 (* DB interaction *)
@@ -37,6 +43,12 @@ val all_couple_judgement_targets : regular heats ->
 (* TODO: review/remove these *)
 val clear : st:State.t -> phase:Lib.Id.t -> unit
 
+val regen_switchs :
+  st:State.t -> phase:Lib.Phase.id ->
+  forbidden_pairs:Lib.Forbidden.t list ->
+  ?tries:int -> ?early:(int * (Lib.Dancer.id list)) -> ?late:(int * (Lib.Dancer.id list)) ->
+  min:int -> max:int -> Lib.Heat.t -> unit
+
 val regen_singles :
   st:State.t -> phase:Lib.Phase.id ->
   forbidden_pairs:Lib.Forbidden.t list ->
@@ -44,6 +56,11 @@ val regen_singles :
   min:int -> max:int -> Lib.Heat.t -> unit
 
 val regen_couples :
+  st:State.t -> phase:Lib.Phase.id ->
+  ?tries:int -> ?early:(int * (Lib.Dancer.id list)) -> ?late:(int * (Lib.Dancer.id list)) ->
+  min:int -> max:int -> Lib.Heat.t -> unit
+
+val regen_trouples :
   st:State.t -> phase:Lib.Phase.id ->
   ?tries:int -> ?early:(int * (Lib.Dancer.id list)) -> ?late:(int * (Lib.Dancer.id list)) ->
   min:int -> max:int -> Lib.Heat.t -> unit
@@ -61,8 +78,10 @@ val add_couple :
   heat:int -> leader:Lib.Dancer.id -> follower:Lib.Dancer.id -> Lib.Target.id
 
 val delete_one : st:State.t -> Lib.Target.id -> unit
+
 val get_one : st:State.t -> Lib.Target.id -> Lib.Id.t Lib.Target.any
 
 val get : st:State.t -> comp:Lib.Competition.t -> phase:Lib.Phase.t -> Lib.Heat.t
 
+val get_map : st:State.t -> phase:Lib.Phase.t -> Lib.Id.t Lib.Target.any Lib.Id.Map.t
 

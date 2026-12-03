@@ -24,6 +24,9 @@ type status =
   | Finished
 
 type ('kind, 'target) ranking =
+  | Switchs : {
+      switchs : 'target Ranking.Res.t;
+    } -> (Target.single, 'target) ranking
   | Singles : {
       leaders : 'target Ranking.Res.t;
       follows : 'target Ranking.Res.t;
@@ -31,6 +34,9 @@ type ('kind, 'target) ranking =
   | Couples : {
       couples : 'target Ranking.Res.t;
     } -> (Target.couple, 'target) ranking
+  | Trouples : {
+      trouples : 'target Ranking.Res.t;
+    } -> (Target.trouple, 'target) ranking
 
 type 'target any_ranking = Any : (_, 'target) ranking -> 'target any_ranking
 

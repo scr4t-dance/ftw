@@ -108,7 +108,7 @@ let parse l =
     | [] -> Switch acc
     | (judge_id, Lib.Judging.Switchers) :: r ->
       switch { acc with dancers = judge_id :: acc.dancers; } r
-    | (judge_id, Head { targets = `Singles }) :: r ->
+    | (judge_id, Head { targets = `Switchers }) :: r ->
       begin match acc.head with
         | None -> switch { acc with head = Some judge_id } r
         | Some _ -> failwith "multiple head judges"
@@ -145,7 +145,7 @@ let parse l =
     | [] -> Trouples acc
     | (judge_id, Lib.Judging.Trouples) :: r ->
       trouples { acc with trouples = judge_id :: acc.trouples; } r
-    | (judge_id, Head { targets = `Couples }) :: r ->
+    | (judge_id, Head { targets = `Trouples }) :: r ->
       begin match acc.head with
         | None -> trouples { acc with head = Some judge_id; } r
         | Some _ -> failwith "multiple head judges"
@@ -195,7 +195,7 @@ let set_aux ~st ~phase ~judging judge_id =
     judge_id phase judging
 
 let set ~st ~phase panel =
-  Logs.debug (fun k->k "setting judge panel %a : %a" Lib.Id.print phase print panel);
+  Logs.debug (fun k->k "setting judge panel %a : %a" Lib.Id.print phase (print Lib.Id.print) panel);
   let check_list judged = function
     | [] -> failwith ("empty list of judges for " ^ judged)
     | _ :: _ -> ()
