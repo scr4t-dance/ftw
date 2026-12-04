@@ -10,6 +10,10 @@ open! Syntax
 let descr_ret d =
   match (d : Lib.Error.descr) with
 
+  | Lib.Error.Internal msg ->
+    `Internal_Server_Error,
+    msg
+
   (* DB errors *)
   | Db.Db.Not_found ->
     `Internal_Server_Error,

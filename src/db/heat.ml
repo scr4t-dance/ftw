@@ -838,6 +838,18 @@ let all_switch_judgement_targets { heats; unallocated; } =
   let acc = Lib.Id.Map.empty, [] in
   Array.fold_left aux (aux acc unallocated) heats
 
+let all_switch_couple_judgement_targets { heats; unallocated; } =
+  let aux map { couples; dancers = _; passages = _; } =
+    List.fold_left (fun map couple ->
+        let target_id = Lib.Target.With_id.id couple in
+        let leader = Lib.Target.Couple.leader (Lib.Target.With_id.target couple) in
+        let follower = Lib.Target.Couple.follower (Lib.Target.With_id.target couple) in
+        (* all couples are judged, even if some dancer dances more than one time *)
+        Lib.Id.Map.add target_id (Lib.Target.Couple {leader; follower }) map
+      ) map couples
+  in
+  Array.fold_left aux (aux Lib.Id.Map.empty unallocated) heats
+
 let all_single_judgement_targets { heats; unallocated; } =
   let aux ~passages map acc role l =
     List.fold_left (fun (map, acc) single ->

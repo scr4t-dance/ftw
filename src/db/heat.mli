@@ -27,6 +27,9 @@ val trouple_heats_of_toml : Otoml.t -> trouple heats
 val all_switch_judgement_targets : switch heats ->
   ([ `Single ], Lib.Id.t) Lib.Target.t Lib.Id.Map.t * Lib.Id.t list
 
+val all_switch_couple_judgement_targets : switch heats ->
+  ([ `Couple ], Lib.Id.t) Lib.Target.t Lib.Id.Map.t
+
 val all_single_judgement_targets : regular heats ->
   ([ `Single ], Lib.Id.t) Lib.Target.t Lib.Id.Map.t * Lib.Id.t list * Lib.Id.t list
 

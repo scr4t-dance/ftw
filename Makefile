@@ -28,11 +28,22 @@ build:
 # Tests, Docs & misc #
 ######################
 
+jj: build
+	dune exec -- ftw -vv --db=tests/jj.sqlite --user-db=tests/jj-users.sqlite
+
 run: build
 	dune exec -- ftw -vv --db=tests/acorn-test.sqlite --user-db=tests/acorn-users.sqlite
 
 demo: build
 	dune exec -- ftw -vv --db=tests/demo.sqlite --user-db=tests/demo-users.sqlite
+
+reset: build
+	cp tests/acorn-test.sqlite tests/jj.sqlite
+	cp tests/acorn-users.sqlite tests/jj-users.sqlite
+
+backup:
+	cp tests/jj.sqlite tests/backup.sqlite
+	cp tests/jj-users.sqlite tests/backup-users.sqlite
 
 test: build
 	@dune runtest \

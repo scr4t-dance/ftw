@@ -244,7 +244,13 @@ let rpss_row ~dancer_map ~bib_map ~target_map ~matrix ~i =
             (Db.Bib.TMap.find (Any (Single { target = leader; role = Leader; })) bib_map)
             (Db.Bib.TMap.find (Any (Single { target = follower; role = Follower; })) bib_map)
           with Not_found ->
-            txt "??"
+            begin try
+                txt "#%d - #%d"
+                  (Db.Bib.TMap.find (Any (Single { target = leader; role = Switch; })) bib_map)
+                  (Db.Bib.TMap.find (Any (Single { target = follower; role = Switch; })) bib_map)
+              with Not_found ->
+                txt "??"
+            end
         end
       | Any Trouple { target1; target2; target3; } ->
         begin try
@@ -361,7 +367,7 @@ let htmx_view : Endpoint.t =
         ok @@ `Body (dancer_map, bib_map, target_map, phase, ranking)
       )
 
-(*
+
 (* Individual judge view *)
 (* ************************************************************************* *)
 
@@ -386,7 +392,7 @@ let counter ~judging ~phase =
   | Yans { criterions } ->
     Yans (List.map (fun criterion -> criterion, { yes = 0; alt = 0; no = 0 }) criterions)
 
-let col_headers ~st:_ ~judging ~phase =
+let col_headers ~judging ~phase =
   let artefact_descr =
     match (judging : Lib.Judging.t) with
     | Head _ -> Lib.Phase.head_judge_artefact_descr phase
@@ -455,15 +461,16 @@ let input_yan_num ~counter ~style ~target_id ~criterion ~yan =
       )
     ]
 
-let cols ~req ~counter ~phase ~judge ~judging ~st ~target_id =
+let cols ~style ~counter ~phase ~judge ~judging ~target_id ~artefact_map =
   let descr =
     match (judging : Lib.Judging.t) with
     | Head _ -> Lib.Phase.head_judge_artefact_descr phase
     | _ -> Lib.Phase.judge_artefact_descr phase
   in
-  let artefact =
-    try Some (Db.Artefact.get ~st ~descr ~judge:(Lib.Dancer.id judge) ~target:target_id)
-    with Not_found -> None
+  let artefact : Lib.Artefact.t option =
+    match Lib.Id.Map.find (Lib.Dancer.id judge) artefact_map with
+    | exception Not_found -> None
+    | map -> Lib.Id.Map.find_opt target_id map
   in
   match descr with
   | Ranking ->
@@ -479,25 +486,19 @@ let cols ~req ~counter ~phase ~judge ~judging ~st ~target_id =
       | Some Yans l -> List.map (fun yan -> Some yan) l
       | _ -> List.map (fun _ -> None) criterions
     in
-    let style =
-      match Dream.query req "style" with
-      | Some "nums" -> `Nums
-      | Some "radio" -> `Radio
-      | _ -> `Radio
-    in
     List.map2 (fun criterion yan ->
       td
         []
         [ input_yan_num ~counter ~style ~target_id ~criterion ~yan ]
     ) criterions l
 
-let heat_table_singles ~req:_ ~st ~bib_map ~role ~passages ~col_headers ~cols targets =
+let heat_table_singles ~dancer_map ~bib_map ~role ~passages ~col_headers ~cols targets =
   let dancers =
     List.map (fun target_with_id ->
       let target_id = Lib.Target.With_id.id target_with_id in
       let target = Lib.Target.With_id.target target_with_id in
       let Lib.Target.Single { target = dancer_id; role = _; } = target in
-      let dancer = Db.Dancer.get ~st dancer_id in
+      let dancer = Lib.Id.Map.find dancer_id dancer_map in
       let bib_opt = Db.Bib.TMap.find_opt (Lib.Target.Any target) bib_map in
       let passage : Lib.Heat.passage_kind =
         try Lib.Id.Map.find dancer_id passages
@@ -508,7 +509,7 @@ let heat_table_singles ~req:_ ~st ~bib_map ~role ~passages ~col_headers ~cols ta
     |> List.sort (fun (_, b, _, _) (_, b', _, _) -> CCOrd.option Lib.Id.compare b b')
   in
   div [class_ "col"] [
-    h5 [] [txt "%s" (match (role : Lib.Role.t) with Leader -> "Leader" | Follower -> "Follower")];
+    h5 [] [txt "%s" (match (role : Lib.Role.t) with Leader -> "Leader" | Follower -> "Follower" | Switch -> "Switch")];
     table [class_ "table table-hover"] (
       thead [] [
         tr [] ([
@@ -523,7 +524,7 @@ let heat_table_singles ~req:_ ~st ~bib_map ~role ~passages ~col_headers ~cols ta
           tr [] ([
             td [] [txt "#%d" bib];
             td [] [txt "%s %s" (Lib.Dancer.first_name dancer) (Lib.Dancer.last_name dancer)];
-          ] @ cols ~st ~target_id)
+          ] @ cols ~target_id)
         | _, None ->
           tr [] [
             td
@@ -534,7 +535,7 @@ let heat_table_singles ~req:_ ~st ~bib_map ~role ~passages ~col_headers ~cols ta
     );
   ]
 
-let heat_table_couples ~req:_ ~st ~bib_map ~col_headers ~cols targets =
+let heat_table_couples ~switch ~dancer_map ~bib_map ~col_headers ~cols targets =
   let dancers =
     List.map (fun target_with_id ->
       let target_id = Lib.Target.With_id.id target_with_id in
@@ -544,15 +545,15 @@ let heat_table_couples ~req:_ ~st ~bib_map ~col_headers ~cols targets =
       let leader_bib_opt, follower_bib_opt =
         match Db.Bib.TMap.find_opt (Any target) bib_map with
         | None ->
-          let leader_bib_opt = Db.Bib.TMap.find_opt (Lib.Target.Any (Single { target = leader; role = Leader; })) bib_map in
-          let follower_bib_opt = Db.Bib.TMap.find_opt (Lib.Target.Any (Single { target = follower; role = Follower; })) bib_map in
+          let leader_bib_opt = Db.Bib.TMap.find_opt (Lib.Target.Any (Single { target = leader; role = if switch then Switch else Leader; })) bib_map in
+          let follower_bib_opt = Db.Bib.TMap.find_opt (Lib.Target.Any (Single { target = follower; role = if switch then Switch else Follower; })) bib_map in
           leader_bib_opt, follower_bib_opt
         | Some _bib as bib_opt ->
           bib_opt, bib_opt
       in
 
-      let leader = Db.Dancer.get ~st leader in
-      let follower = Db.Dancer.get ~st follower in
+      let leader = Lib.Id.Map.find leader dancer_map in
+      let follower = Lib.Id.Map.find follower dancer_map in
       target_id, leader_bib_opt, leader, follower_bib_opt, follower
     ) targets
     |> List.sort (fun (_, b, _, _, _) (_, b', _, _, _) -> CCOrd.option Lib.Id.compare b b')
@@ -576,7 +577,7 @@ let heat_table_couples ~req:_ ~st ~bib_map ~col_headers ~cols targets =
             td [] [txt "%s %s" (Lib.Dancer.first_name leader) (Lib.Dancer.last_name leader)];
             td [] [txt "#%d" fbib];
             td [] [txt "%s %s" (Lib.Dancer.first_name follower) (Lib.Dancer.last_name follower)];
-          ] @ cols ~st ~target_id)
+          ] @ cols ~target_id)
         | _ ->
           tr [] [
             td
@@ -589,7 +590,86 @@ let heat_table_couples ~req:_ ~st ~bib_map ~col_headers ~cols targets =
     );
   ]
 
-let one_heat_view ~req ~st ~judging ~bib_map ~col_headers ~cols ~i (heat : Lib.Heat.one) =
+let heat_table_trouples ~dancer_map ~bib_map ~col_headers ~cols targets =
+  let dancers =
+    List.map (fun target_with_id ->
+      let target_id = Lib.Target.With_id.id target_with_id in
+      let target = Lib.Target.With_id.target target_with_id in
+      let Lib.Target.Trouple { target1; target2; target3; } = target in
+
+      let bib1_opt, bib2_opt, bib3_opt =
+        match Db.Bib.TMap.find_opt (Any target) bib_map with
+        | None ->
+          let bib1_opt = Db.Bib.TMap.find_opt (Lib.Target.Any (Single { target = target1; role = Switch; })) bib_map in
+          let bib2_opt = Db.Bib.TMap.find_opt (Lib.Target.Any (Single { target = target2; role = Switch; })) bib_map in
+          let bib3_opt = Db.Bib.TMap.find_opt (Lib.Target.Any (Single { target = target3; role = Switch; })) bib_map in
+          bib1_opt, bib2_opt, bib3_opt
+        | Some _bib as bib_opt ->
+          bib_opt, bib_opt, bib_opt
+      in
+
+      let target1 = Lib.Id.Map.find target1 dancer_map in
+      let target2 = Lib.Id.Map.find target2 dancer_map in
+      let target3 = Lib.Id.Map.find target3 dancer_map in
+      target_id, bib1_opt, target1, bib2_opt, target2, bib3_opt, target3
+    ) targets
+    |> List.sort (fun (_, b, _, _, _, _, _) (_, b', _, _, _, _, _) -> CCOrd.option Lib.Id.compare b b')
+  in
+  div [class_ "col"] [
+    h5 [] [txt "Couples"];
+    table [class_ "table table-hover"] (
+      thead [] [
+        tr [] ([
+          th [] [txt "#"];
+          th [] [txt "Target1"];
+          th [] [txt "#"];
+          th [] [txt "Target2"];
+          th [] [txt "#"];
+          th [] [txt "Target3"];
+        ] @ col_headers);
+      ] ::
+      (List.map (fun (target_id, bib1_opt, target1, bib2_opt, target2, bib3_opt, target3) ->
+        match bib1_opt, bib2_opt, bib3_opt with
+        | Some bib1, Some bib2, Some bib3 ->
+          tr [] ([
+            td [] [txt "#%d" bib1];
+            td [] [txt "%s %s" (Lib.Dancer.first_name target1) (Lib.Dancer.last_name target1)];
+            td [] [txt "#%d" bib2];
+            td [] [txt "%s %s" (Lib.Dancer.first_name target2) (Lib.Dancer.last_name target2)];
+            td [] [txt "#%d" bib3];
+            td [] [txt "%s %s" (Lib.Dancer.first_name target3) (Lib.Dancer.last_name target3)];
+          ] @ cols ~target_id)
+        | _ ->
+          tr [] [
+            td
+              [colspan (2 + List.length col_headers); class_ "text-danger"]
+              [txt "Missing bib for %s %s & %s %s & %s %s"
+                    (Lib.Dancer.first_name target1) (Lib.Dancer.last_name target1)
+                    (Lib.Dancer.first_name target2) (Lib.Dancer.last_name target2)
+                    (Lib.Dancer.first_name target3) (Lib.Dancer.last_name target3)
+              ]
+          ]
+        ) dancers)
+    );
+  ]
+
+let switch_heat_view ~dancer_map ~judging ~bib_map ~col_headers ~cols ~i (heat : Lib.Heat.switch) =
+  match heat.dancers, heat.couples with
+  | [], [] -> null []
+  | _ ->
+    div [class_ "row py-3 border-bottom"] (
+        h4 [] [if i = 0 then txt "Unallocated" else txt "Heat %d" i] :: (
+        (match (judging : Lib.Judging.t) with
+          | Switchers ->
+            [heat_table_singles ~dancer_map ~bib_map ~passages:heat.passages ~col_headers ~cols ~role:Switch heat.dancers]
+          | Head { targets = `Switchers } ->
+            [heat_table_singles ~dancer_map ~bib_map ~passages:heat.passages ~col_headers ~cols ~role:Switch heat.dancers]
+          | Couples | Head { targets = `Couples } ->
+            [heat_table_couples ~switch:true ~dancer_map ~bib_map ~col_headers ~cols heat.couples]
+          | _ -> assert false
+        )))
+
+let regular_heat_view ~dancer_map ~judging ~bib_map ~col_headers ~cols ~i (heat : Lib.Heat.regular) =
   match heat.leaders, heat.followers, heat.couples with
   | [], [], [] -> null []
   | _ ->
@@ -597,44 +677,85 @@ let one_heat_view ~req ~st ~judging ~bib_map ~col_headers ~cols ~i (heat : Lib.H
         h4 [] [if i = 0 then txt "Unallocated" else txt "Heat %d" i] :: (
         (match (judging : Lib.Judging.t) with
           | Leaders ->
-            [heat_table_singles ~req ~st ~bib_map ~passages:heat.passages ~col_headers ~cols ~role:Leader heat.leaders]
+            [heat_table_singles ~dancer_map ~bib_map ~passages:heat.passages ~col_headers ~cols ~role:Leader heat.leaders]
           | Followers ->
-            [heat_table_singles ~req ~st ~bib_map ~passages:heat.passages ~col_headers ~cols ~role:Follower heat.followers]
+            [heat_table_singles ~dancer_map ~bib_map ~passages:heat.passages ~col_headers ~cols ~role:Follower heat.followers]
           | Head { targets = `Singles } ->
-            [heat_table_singles ~req ~st ~bib_map ~passages:heat.passages ~col_headers ~cols ~role:Leader heat.leaders;
-            heat_table_singles ~req ~st ~bib_map ~passages:heat.passages ~col_headers ~cols ~role:Follower heat.followers]
+            [heat_table_singles ~dancer_map ~bib_map ~passages:heat.passages ~col_headers ~cols ~role:Leader heat.leaders;
+            heat_table_singles ~dancer_map ~bib_map ~passages:heat.passages ~col_headers ~cols ~role:Follower heat.followers]
           | Couples | Head { targets = `Couples } ->
-            [heat_table_couples ~req ~st ~bib_map ~col_headers ~cols heat.couples]
+            [heat_table_couples ~switch:false ~dancer_map ~bib_map ~col_headers ~cols heat.couples]
+          | _ -> assert false
         )))
 
-let regular_heat_view ~req ~st ~judging ~bib_map ~unallocated ~col_headers ~cols heats =
-  List.mapi (fun i (heat : Lib.Heat.one) ->
-    one_heat_view ~req ~st ~judging ~bib_map ~col_headers ~cols ~i heat
+let trouple_heat_view ~dancer_map ~judging ~bib_map ~col_headers ~cols ~i (heat : Lib.Heat.trouple) =
+  match heat.trouples with
+  | [] -> null []
+  | _ ->
+    div [class_ "row py-3 border-bottom"] (
+        h4 [] [if i = 0 then txt "Unallocated" else txt "Heat %d" i] :: (
+        (match (judging : Lib.Judging.t) with
+          | Trouples | Head { targets = `Trouples } ->
+            [heat_table_trouples ~dancer_map ~bib_map ~col_headers ~cols heat.trouples]
+          | _ -> assert false
+        )))
+
+let switch_heats_view ~dancer_map ~judging ~bib_map ~unallocated ~col_headers ~cols heats =
+  List.mapi (fun i (heat : Lib.Heat.switch) ->
+    switch_heat_view ~dancer_map ~judging ~bib_map ~col_headers ~cols ~i heat
   ) (unallocated :: heats)
 
-let heat_view ~req ~st ~comp ~phase ~judge =
-  let bib_map = Db.Bib.get_map ~st ~comp in
-  let heat = Db.Heat.get ~st ~phase:(Lib.Phase.id phase) in
-  let panel = Db.Judge.get ~st ~phase:(Lib.Phase.id phase) in
-  match Lib.Judge.judging panel judge with
+let regular_heats_view ~dancer_map ~judging ~bib_map ~unallocated ~col_headers ~cols heats =
+  List.mapi (fun i (heat : Lib.Heat.regular) ->
+    regular_heat_view ~dancer_map ~judging ~bib_map ~col_headers ~cols ~i heat
+  ) (unallocated :: heats)
+
+let trouple_heats_view ~dancer_map ~judging ~bib_map ~unallocated ~col_headers ~cols heats =
+  List.mapi (fun i (heat : Lib.Heat.trouple) ->
+    trouple_heat_view ~dancer_map ~judging ~bib_map ~col_headers ~cols ~i heat
+  ) (unallocated :: heats)
+
+let heat_view ~style ~csrf_tag ~dancer_map ~bib_map ~phase ~heat ~panel ~judge ~artefact_map =
+  match Lib.Judge.judging ~eq:Lib.Id.equal panel judge with
   | None -> Other, null [] (* TODO: error *)
   | Some judging ->
+    let judge = Lib.Id.Map.find judge dancer_map in
     let counter = counter ~judging ~phase in
-    let col_headers = col_headers ~st ~judging ~phase in
-    let cols = cols ~req ~counter ~phase ~judging ~judge in
-    match heat with
+    let col_headers = col_headers ~judging ~phase in
+    let cols = cols ~counter ~phase ~judging ~judge ~style ~artefact_map in
+    match (heat : Lib.Heat.t) with
+    | Switch { heats; unallocated; } ->
+      let l = Array.to_list heats in
+      counter,
+      form [method_ `POST; path_attr action Paths.Post.artefacts (Lib.Phase.id phase) (Lib.Dancer.id judge)] (
+        csrf_tag ::
+        switch_heats_view ~dancer_map ~judging ~bib_map ~unallocated ~col_headers ~cols l @
+        [button
+          [type_ "submit"; class_ "btn btn-primary"]
+          [txt "Save Artefacts"] ]
+      )
     | Regular { heats; unallocated; } ->
       let l = Array.to_list heats in
       counter,
       form [method_ `POST; path_attr action Paths.Post.artefacts (Lib.Phase.id phase) (Lib.Dancer.id judge)] (
-        csrf_tag req ::
-        regular_heat_view ~req ~st ~judging ~bib_map ~unallocated ~col_headers ~cols l @
+        csrf_tag ::
+        regular_heats_view ~dancer_map ~judging ~bib_map ~unallocated ~col_headers ~cols l @
+        [button
+          [type_ "submit"; class_ "btn btn-primary"]
+          [txt "Save Artefacts"] ]
+      )
+    | Trouples { heats; unallocated; } ->
+      let l = Array.to_list heats in
+      counter,
+      form [method_ `POST; path_attr action Paths.Post.artefacts (Lib.Phase.id phase) (Lib.Dancer.id judge)] (
+        csrf_tag ::
+        trouple_heats_view ~dancer_map ~judging ~bib_map ~unallocated ~col_headers ~cols l @
         [button
           [type_ "submit"; class_ "btn btn-primary"]
           [txt "Save Artefacts"] ]
       )
 
-let counter_view ~st:_ ~comp ~phase ~judge = function
+let counter_view ~comp ~phase ~judge = function
   | Other -> null []
   | Yans l ->
     let _, n_yes = Lib.Competition.next_round comp (Some (Lib.Phase.round phase)) in
@@ -676,24 +797,47 @@ let counter_view ~st:_ ~comp ~phase ~judge = function
         ) l)
     ]
 
-let for_one_judge req phase_id judge_id =
-  let$ st = State.get req in
-  let phase = Db.Phase.get ~st phase_id in
-  let comp = Db.Competition.get ~st (Lib.Phase.competition phase) in
-  let ev = Db.Event.get ~st (Lib.Competition.event comp) in
-  let judge = Db.Dancer.get ~st judge_id in
-  let$ () =
-    Page.mk' ~req ~st ~title:"Artefacts"
-      ~root:(Event [Event{ev};Comp{comp};Phase{phase};Artefacts])
-      ~perms:[Edit_artefacts {ev;comp;phase;judge}]
-  in
-  let counter, heats_views = heat_view ~req ~st ~comp ~phase ~judge in [
-    h4
-      [class_ "text-center"]
-      [txt "Artefacts - %s %s" (Lib.Dancer.first_name judge) (Lib.Dancer.last_name judge)];
-    counter_view ~st ~comp ~phase ~judge counter;
-    heats_views
-  ]
+let for_one_judge : Endpoint.t =
+  Endpoint.get ()
+    ~path:Paths.Page.judge_artefacts ~root:(Event [])
+    ~render:(fun (style, csrf_tag, dancer_map, bib_map, comp, phase, heat, panel, judge, artefact_map) ->
+        let counter, heats_views =
+          heat_view ~style ~csrf_tag ~dancer_map ~bib_map ~phase ~heat ~panel ~judge:(Lib.Dancer.id judge) ~artefact_map
+        in
+        [
+          h4
+            [class_ "text-center"]
+            [txt "Artefacts - %s %s" (Lib.Dancer.first_name judge) (Lib.Dancer.last_name judge)];
+          counter_view ~comp ~phase ~judge counter;
+          heats_views
+        ]
+      )
+    ~query:(fun ~render ?user req st phase_id judge_id ->
+        render @@
+        let* phase = Api.Phase.get ~st ?user phase_id in
+        let* comp = Api.Competition.get ~st ?user (Lib.Phase.competition phase) in
+        let* ev = Api.Event.get ~st ?user (Lib.Competition.event comp) in
+        let* judge = Api.Dancer.get ~st judge_id in
+        let* dancer_map = Api.Dancer.map ~st ?user () in
+        let@? () = __POS__ %> msg "hello there !" in
+        let* bib_map = Api.Bib.get_map ~st ?user ~ev comp in
+        let* heat = Api.Heat.get ~st ?user ~ev ~comp phase in
+        let@? () = __POS__ %> msg "testing..." in
+        let* panel = Api.Panel.get ~st ?user ~ev ~comp phase in
+        let@? () = __POS__ %> msg "artefact map ?" in
+        let* artefact_map = Api.Artefact.get_map ~st ?user ~ev ~comp phase in
+        let@? () = __POS__ %> msg "styling things" in
+        let style =
+          match Dream.query req "style" with
+          | Some "nums" -> `Nums
+          | Some "radio" -> `Radio
+          | _ -> `Radio
+        in
+        let body =
+          style, csrf_tag req, dancer_map, bib_map, comp, phase, heat, panel, judge, artefact_map
+        in
+        ok @@ Endpoint.Page { title = ""; body; }
+      )
 
 (* Updating artefacts *)
 (* ************************************************************************* *)
@@ -743,65 +887,81 @@ let rec parse_ranks ~res = function
     let res = (target_id, rank) :: res in
     parse_ranks ~res r
 
-let parse_form_results ~st ~phase ~judge form_results =
-  let panel = Db.Judge.get ~st ~phase:(Lib.Phase.id phase) in
-  let judging = Lib.Judge.judging panel judge in
-  let heat = Db.Heat.get ~st ~phase:(Lib.Phase.id phase) in
-  let l = 
-    match heat with 
-    | Regular reg ->
-      let dancers =
-        match judging with
-        | Some Leaders ->
-          let _map, leaders, _followers = Db.Heat.all_single_judgement_targets reg in
-          leaders
-        | Some Followers ->
-          let _map, _leaders, followers = Db.Heat.all_single_judgement_targets reg in
-          followers
-        | Some Head { targets = `Singles } ->
-          let _map, leaders, followers = Db.Heat.all_single_judgement_targets reg in
-          leaders @ followers
-        | Some Couples | Some Head { targets = `Couples } ->
-          let map = Db.Heat.all_couple_judgement_targets reg in
-          List.map fst (Lib.Id.Map.bindings map)
-        | None -> assert false
-      in
-      let artefact_descr =
-        match judging with
-        | Some Head _ -> Lib.Phase.head_judge_artefact_descr phase
-        | _ -> Lib.Phase.judge_artefact_descr phase
-      in
-      begin match artefact_descr with
-        | Ranking ->
-          let l = parse_ranks ~res:[] form_results in
-          List.iter (fun (target, _) ->
-            if List.mem target dancers then () else assert false
-            ) l;
-          l
-        | Yans { criterions } ->
-          let l = parse_yans ~res:[] ~criterions form_results in
-          List.iter (fun (target, _) ->
-            if List.mem target dancers then () else assert false
-            ) l;
-          l
-      end
+let parse_form_results ~st ?user ~ev ~comp ~phase ~judge form_results =
+  let* panel = Api.Panel.get ~st ?user ~ev ~comp phase in
+  let judging = Lib.Judge.judging ~eq:Lib.Id.equal panel judge in
+  let* heat = Api.Heat.get ~st ?user ~ev ~comp phase in
+  let* l =
+    let dancers =
+      match heat with
+      | Switch heat ->
+        let dancers =
+          match judging with
+          | Some Switchers
+          | Some Head { targets = `Switchers } ->
+            let _map, switchs = Db.Heat.all_switch_judgement_targets heat in
+            switchs
+          | Some Couples | Some Head { targets = `Couples } ->
+            let map = Db.Heat.all_switch_couple_judgement_targets heat in
+            List.map fst (Lib.Id.Map.bindings map)
+          | _ -> assert false
+        in
+        dancers
+      | Regular reg ->
+        begin match judging with
+          | Some Leaders ->
+            let _map, leaders, _followers = Db.Heat.all_single_judgement_targets reg in
+            leaders
+          | Some Followers ->
+            let _map, _leaders, followers = Db.Heat.all_single_judgement_targets reg in
+            followers
+          | Some Head { targets = `Singles } ->
+            let _map, leaders, followers = Db.Heat.all_single_judgement_targets reg in
+            leaders @ followers
+          | Some Couples | Some Head { targets = `Couples } ->
+            let map = Db.Heat.all_couple_judgement_targets reg in
+            List.map fst (Lib.Id.Map.bindings map)
+          | _ -> assert false
+        end
+      | Trouples trouples ->
+        let map = Db.Heat.all_trouple_judgement_targets trouples in
+        List.map fst (Lib.Id.Map.bindings map)
+    in
+    let artefact_descr =
+      match judging with
+      | Some Head _ -> Lib.Phase.head_judge_artefact_descr phase
+      | _ -> Lib.Phase.judge_artefact_descr phase
+    in
+    match artefact_descr with
+    | Ranking ->
+      let l = parse_ranks ~res:[] form_results in
+      List.iter (fun (target, _) ->
+          if List.mem target dancers then () else assert false
+        ) l;
+      ok l
+    | Yans { criterions } ->
+      let l = parse_yans ~res:[] ~criterions form_results in
+      List.iter (fun (target, _) ->
+          if List.mem target dancers then () else assert false
+        ) l;
+      ok l
   in
-  l
+  ok @@ l
 
-let post_artefacts req phase_id judge_id =
-  let$ st = State.get req in
-  let phase = Db.Phase.get ~st phase_id in
-  let comp = Db.Competition.get ~st (Lib.Phase.competition phase) in
-  let ev = Db.Event.get ~st (Lib.Competition.event comp) in
-  let judge = Db.Dancer.get ~st judge_id in
-  match%lwt Dream.form req with
-  | `Ok form_results ->
-    if User.check_perms ~req ~st [Edit_artefacts {ev;comp;phase;judge}] then
-      let l = parse_form_results ~st ~phase ~judge form_results in
-      Db.Artefact.clear ~st ~phase:phase_id ~judge:judge_id;
-      List.iter (fun (target, artefact) -> Db.Artefact.set ~st ~judge:judge_id ~target artefact) l;
-      Dream.redirect req Paths.(render @@ apply Page.judge_artefacts phase_id judge_id)
-    else
-      assert false
-  | _ -> assert false
-*)
+let post_artefacts : Endpoint.t =
+  Endpoint.post ()
+    ~path:Paths.Post.artefacts ~root:(Event [])
+    ~render:(fun () -> [])
+    ~query:(fun ~render ?user req st phase_id judge_id ->
+        let%lwt form_data = Endpoint.get_form_data req in
+        render @@
+        let* form_data in
+        let* phase = Api.Phase.get ~st ?user phase_id in
+        let* comp = Api.Competition.get ~st ?user (Lib.Phase.competition phase) in
+        let* ev = Api.Event.get ~st ?user (Lib.Competition.event comp) in
+        let* judge = Api.Dancer.get ~st ?user judge_id in
+        let* l = parse_form_results ~st ?user ~ev ~comp ~phase ~judge:judge_id form_data in
+        let* () = Api.Artefact.set ~st ?user ~ev ~comp ~phase judge l in
+        ok @@ Endpoint.Redirect (path_attr href Paths.Page.judge_artefacts phase_id judge_id)
+      )
+

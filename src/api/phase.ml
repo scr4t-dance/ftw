@@ -85,6 +85,19 @@ module Ranking = struct
           ~t:ranking_algorithm
       in
       Any (Switchs { switchs; })
+    | Switch switch, Couples panel ->
+      let map = Db.Heat.all_switch_couple_judgement_targets switch in
+      let targets = Lib.Id.Map.bindings map |> List.map fst in
+      let couples =
+        Lib.Ranking.Algorithm.compute
+          ~judges:panel.couples
+          ~head:panel.head
+          ~targets
+          ~get_artefact:(get_artefact ~head:panel.head)
+          ~get_bonus:(Db.Bonus.get ~st)
+          ~t:ranking_algorithm
+      in
+      Any (Couples { couples; })
     | Regular reg, Singles panel ->
       let _map, leaders, follows = Db.Heat.all_single_judgement_targets reg in
       let leaders =

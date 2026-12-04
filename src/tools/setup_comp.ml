@@ -300,20 +300,20 @@ let exec ~st () =
 
   let _lea = mk ~st ~dancer:2 ~username:"lea" ~pwd:"" in
   let _bivas = mk ~st ~dancer:47 ~username:"bivas" ~pwd:"" in
-  let _riri = mk ~st ~dancer:158 ~username:"riri" ~pwd:"" in
+  let _riri = mk ~st ~dancer:157 ~username:"riri" ~pwd:"" in
   let _mathilde = mk ~st ~dancer:50 ~username:"mathilde" ~pwd:"" in
-  let _marianne = mk ~st ~dancer:160 ~username:"marianne" ~pwd:"" in
+  let _marianne = mk ~st ~dancer:159 ~username:"marianne" ~pwd:"" in
   let _gaelle = mk ~st ~dancer:117 ~username:"gaelle" ~pwd:"" in
   let _popi = mk ~st ~dancer:58 ~username:"popi" ~pwd:"" in
   let _alexis = mk ~st ~dancer:98 ~username:"alexis" ~pwd:"" in
   let _pm = mk ~st ~dancer:66 ~username:"pm" ~pwd:"" in
   let _antoine = mk ~st ~dancer:214 ~username:"antoine" ~pwd:"" in
-  let _alix = mk ~st ~dancer:332 ~username:"alix" ~pwd:"" in
+  let _alix = mk ~st ~dancer:331 ~username:"alix" ~pwd:"" in
   let _corbet = mk ~st ~dancer:144 ~username:"corbet" ~pwd:"" in
-  let _lisa = mk ~st ~dancer:348 ~username:"lisa" ~pwd:"" in
+  let _lisa = mk ~st ~dancer:347 ~username:"lisa" ~pwd:"" in
   let _filam = mk ~st ~dancer:59 ~username:"filam" ~pwd:"" in
   let _pbk = mk ~st ~dancer:49 ~username:"pbk" ~pwd:"" in
-  let _dom = mk ~st ~dancer:166 ~username:"dom" ~pwd:"" in
+  let _dom = mk ~st ~dancer:165 ~username:"dom" ~pwd:"" in
   let _emilie = mk ~st ~dancer:196 ~username:"emilie" ~pwd:"" in
   let _augustin = mk ~st ~dancer:434 ~username:"augustin" ~pwd:"" in
   let _berton = mk ~st ~dancer:70 ~username:"berton" ~pwd:"" in
@@ -377,7 +377,7 @@ let exec ~st () =
       ~judges:[_berton; _corbet; _romain]
       ~bibs:("strictly_inter.tsv", _find_dancer)
   in
-  let _strictly_inter =
+  let _strictly_adv =
     create_strictly ()
       ~name:"Strictly Avancé"
       ~st ~ev ~head:_marianne

@@ -30,13 +30,23 @@ let[@inline] html_render ~root ~render req = function
     Template.render ~local:true ~root ~title req `OK (render body)
   | Ok Redirect redirect_url ->
     redirect req redirect_url
-  | Error Lib.Error.{ ctx = _; descr; } ->
+  | Error Lib.Error.{ ctx; descr; } ->
     let status, msg = Error.descr_ret descr in
     Template.render req status
-      ~local:true ~root ~title:"Error"
-      [
-        p [] [txt "%t" msg]
+      ~local:true ~root ~title:"Error" [
+      table [class_ "table table-hover"] [
+        tbody [] (
+          (List.map (fun (frame : Lib.Error.frame) ->
+               let file, pos1, pos2, pos3 = frame.pos in
+               tr [] [
+                 td [] [txt "%s, line %d char %d to %d" file pos1 pos2 pos3];
+                 td [] [txt "%t" frame.msg];
+               ]
+             ) ctx) @
+          [tr [] [td [colspan 2] [txt "%t" msg]]]
+        )
       ]
+    ]
 
 let[@inline] htmx_render ~render = function
   | Ok `Body data ->

@@ -71,7 +71,6 @@ let add_couple ~st ?user ?ev ?comp ~phase ~heat ~leader ~follower () =
   in
   ok ()
 
-
 let regen ~st ?user ?ev ?comp ~phase (min, max, early, late) =
   let* comp = find_comp ~st ?comp phase in
   let* ev = find_ev ~st ?ev comp in

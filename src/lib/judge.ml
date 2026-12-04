@@ -73,7 +73,7 @@ let map ~f = function
 let judging ~eq panel dancer =
   match panel with
   | Switch { dancers; head; } ->
-    if Option.equal eq head (Some dancer) then Some (Judging.Head { targets = `Singles })
+    if Option.equal eq head (Some dancer) then Some (Judging.Head { targets = `Switchers })
     else if List.exists (eq dancer) dancers then Some Judging.Switchers
     else None
   | Singles { head; leaders; followers; } ->

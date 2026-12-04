@@ -117,6 +117,47 @@ let heat_regen_htmx : Endpoint.t =
         ok @@ `Trigger "PhaseViewUpdate"
       )
 
+let one_heat_pairing_form_switch ~dancer_map ~bib_map i (heat : Lib.Heat.switch) =
+  match heat.dancers with
+  | [] -> null []
+  | switchs ->
+    let right_options left_target_id =
+      List.filter_map (fun right_target ->
+          let right_target_id = Lib.Target.With_id.id right_target in
+          let right_target = Lib.Target.With_id.target right_target in
+          let right = Lib.Id.Map.find (Lib.Target.Single.dancer right_target) dancer_map in
+          let bib = Option.get @@ Db.Bib.TMap.find_opt (Lib.Target.Any right_target) bib_map in
+          if Lib.Id.equal left_target_id right_target_id
+          then None
+          else Some (bib, right_target_id, right)
+        ) switchs
+      |> List.sort (fun (b, _, _) (b', _, _) -> Lib.Id.compare b b')
+      |> List.map (fun (bib, follow_target_id, follower) ->
+          option [value "%d" follow_target_id] "#%d - %s %s" bib (Lib.Dancer.first_name follower) (Lib.Dancer.last_name follower)) 
+    in
+    div [class_ "row"] [
+      h5 [] [txt "Heat %d" i];
+      table [] (
+        List.map (fun left_target ->
+            let left_target_id = Lib.Target.With_id.id left_target in
+            let left_target = Lib.Target.With_id.target left_target in
+            let left = Lib.Id.Map.find (Lib.Target.Single.dancer left_target) dancer_map in
+            let bib = Option.get @@ Db.Bib.TMap.find_opt (Lib.Target.Any left_target) bib_map in
+            bib, left_target_id, left
+          ) switchs
+        |> List.sort (fun (b, _, _) (b', _, _) -> Lib.Id.compare b b')
+        |> List.map (fun (bib, left_target_id, left) ->
+            tr [] [
+              td [] [txt "#%d - %s %s" bib (Lib.Dancer.first_name left) (Lib.Dancer.last_name left)];
+              td [] [
+                select
+                  [class_ "form-select"; name "switch-%d-%d" left_target_id i;]
+                  (option [value "0"] "--" :: right_options left_target_id)
+              ];
+            ])
+      )
+    ]
+
 let one_heat_pairing_form_regular ~dancer_map ~bib_map i (heat : Lib.Heat.regular) =
   match heat.leaders, heat.followers, heat.couples with
   | [], [], [] -> null []
@@ -243,6 +284,16 @@ let heat_pairing_form ~csrf_tag ~phase ~dancer_map ~bib_map (heat : Lib.Heat.t) 
           div [class_ "row m-3 py-2"] [button [class_ "btn btn-primary"; type_ "submit"] [txt "Save pairings"]]
         ]
       )
+  | Switch heats ->
+    form
+      [path_attr Hx.post Paths.Htmx.phase_pairing (Lib.Phase.id phase); Hx.swap "none"; ]
+      (
+        csrf_tag ::
+        List.mapi (one_heat_pairing_form_switch ~bib_map ~dancer_map) (heats.unallocated :: Array.to_list heats.heats)
+        @ [
+          div [class_ "row m-3 py-2"] [button [class_ "btn btn-primary"; type_ "submit"] [txt "Save pairings"]]
+        ]
+      )
   | _ -> null []
 
 let extract_target_single_dancer_id ~st ?user ~ev ~comp ~phase target_id =
@@ -265,6 +316,7 @@ let heat_pair_htmx : Endpoint.t =
         let* _l =
           Result.List.all @@ List.map (fun (form_field, form_value) ->
               match String.split_on_char '-' form_field with
+              | ["switch"; leader_target_id; heat]
               | ["pair"; leader_target_id; heat] ->
                 let heat = int_of_string heat in
                 let leader_target_id = int_of_string leader_target_id in
@@ -528,7 +580,7 @@ let heat_table_singles ~dancer_map ~bib_map ~role ~passages targets =
     );
   ]
 
-let heat_table_couples ~dancer_map ~bib_map targets =
+let heat_table_couples ~switch ~dancer_map ~bib_map targets =
   let couples =
     List.map (fun target_with_id ->
       let target = Lib.Target.With_id.target target_with_id in
@@ -537,8 +589,8 @@ let heat_table_couples ~dancer_map ~bib_map targets =
       let leader_bib_opt, follower_bib_opt =
         match Db.Bib.TMap.find_opt (Any target) bib_map with
         | None ->
-          let leader_bib_opt = Db.Bib.TMap.find_opt (Lib.Target.Any (Single { target = leader; role = Leader; })) bib_map in
-          let follower_bib_opt = Db.Bib.TMap.find_opt (Lib.Target.Any (Single { target = follower; role = Follower; })) bib_map in
+          let leader_bib_opt = Db.Bib.TMap.find_opt (Lib.Target.Any (Single { target = leader; role = if switch then Switch else Leader; })) bib_map in
+          let follower_bib_opt = Db.Bib.TMap.find_opt (Lib.Target.Any (Single { target = follower; role = if switch then Switch else Follower; })) bib_map in
           leader_bib_opt, follower_bib_opt
         | Some _bib as bib_opt ->
           bib_opt, bib_opt
@@ -676,7 +728,7 @@ let switch_heat_view ~dancer_map ~bib_map ~i (heat : Lib.Heat.switch) =
        | [] -> null []
        | _ ->
          div [class_ "row"] [
-           heat_table_couples ~dancer_map ~bib_map heat.couples;
+           heat_table_couples ~switch:true ~dancer_map ~bib_map heat.couples;
          ]
       );
 
@@ -713,7 +765,7 @@ let regular_heat_view ~dancer_map ~bib_map ~i (heat : Lib.Heat.regular) =
        | [] -> null []
        | _ ->
          div [class_ "row"] [
-           heat_table_couples ~dancer_map ~bib_map heat.couples;
+           heat_table_couples ~switch:false ~dancer_map ~bib_map heat.couples;
          ]
       );
 
